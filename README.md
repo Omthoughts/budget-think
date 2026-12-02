@@ -97,6 +97,8 @@ $$\tau(t) = \tau_{\text{start}} + (\tau_{\text{end}} - \tau_{\text{start}}) \cdo
 | **`dcm_0.10_0.35` (Ours — Best)** | **46.0%** | **113.2** | **100.0%** | **0.3428** |
 
 > *Phase 0 Sanity Check (`gsm8k_sanity5 | raw_r1`, $n=5$): `60.0%` accuracy, `731.6` avg `<think>` tokens, `80.0%` finished, `0.5414` mean entropy.*
+>
+> *Note: [`results/`](results) archives the 6 Step-1 CSVs (`dcm_0.10_0.35`, `dcm_0.15_0.45`, and `logit_satiation_a2.5` on both GSM8K-50 and MATH-50), and [`scripts/compute_stats.py`](scripts/compute_stats.py) uses `logit_satiation_a2.5.csv`—which produced bit-for-bit identical trajectories and scores to `raw_r1`—for paired McNemar verification.*
 
 ---
 
