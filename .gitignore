@@ -1,0 +1,32 @@
+# Python byte-code & test caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Packaging & virtual environments
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# Jupyter & OS files
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+
+# Hugging Face model & dataset caches
+.cache/
+huggingface/
+*.safetensors
+*.bin
+*.pt
+
+# Internal handoff spec (do not publish)
+ANTIGRAVITY_PROJECT_HANDOFF.md
+antigravity_project_handoff.md

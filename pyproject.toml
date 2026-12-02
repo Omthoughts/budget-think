@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "budget-think"
+version = "0.1.0"
+description = "Training-free, bio-inspired adaptive entropy early-exit (Diminishing Criterion Model) for reasoning LLMs."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Om Maske" }
+]
+requires-python = ">=3.10"
+keywords = [
+    "llm",
+    "reasoning",
+    "early-exit",
+    "entropy",
+    "overthinking",
+    "diminishing-criterion-model",
+    "deepseek-r1",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "torch>=2.1.0",
+    "transformers>=4.45.0",
+    "datasets>=2.20.0",
+    "scipy>=1.11.0",
+    "pandas>=2.0.0",
+    "numpy>=1.24.0",
+    "matplotlib>=3.8.0",
+    "tqdm>=4.66.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/Omthoughts/budget-think"
+Repository = "https://github.com/Omthoughts/budget-think"
+Issues = "https://github.com/Omthoughts/budget-think/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

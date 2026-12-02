@@ -1,0 +1,93 @@
+"""Scoreboard aggregation and paired exact McNemar significance testing."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy.stats import binomtest
+
+
+@dataclass(frozen=True)
+class McNemarResult:
+    """Result of an exact two-sided paired McNemar test on binary correctness vectors."""
+
+    method_a: str
+    method_b: str
+    n: int
+    b_wins: int  # A incorrect (0), B correct (1)
+    a_wins: int  # A correct (1), B incorrect (0)
+    p_value: float
+
+
+def exact_mcnemar_test(
+    baseline_correct: Sequence[int] | np.ndarray,
+    candidate_correct: Sequence[int] | np.ndarray,
+    method_a: str = "baseline",
+    method_b: str = "candidate",
+) -> McNemarResult:
+    """Compute the exact two-sided paired McNemar test via ``scipy.stats.binomtest``.
+
+    Args:
+        baseline_correct: Binary (0/1) correctness vector for method A (baseline).
+        candidate_correct: Binary (0/1) correctness vector for method B (candidate).
+        method_a: Display name for baseline method.
+        method_b: Display name for candidate method.
+
+    Returns:
+        ``McNemarResult`` containing discordant counts and exact two-sided p-value.
+    """
+    a = np.asarray(baseline_correct, dtype=int)
+    b = np.asarray(candidate_correct, dtype=int)
+    if a.shape != b.shape:
+        raise ValueError(f"Mismatched lengths: {a.shape} vs {b.shape}")
+
+    b_wins = int(np.sum((a == 0) & (b == 1)))
+    a_wins = int(np.sum((a == 1) & (b == 0)))
+    n_disc = b_wins + a_wins
+    p_val = float(binomtest(min(b_wins, a_wins), n_disc, 0.5).pvalue) if n_disc > 0 else 1.0
+    return McNemarResult(
+        method_a=method_a,
+        method_b=method_b,
+        n=len(a),
+        b_wins=b_wins,
+        a_wins=a_wins,
+        p_value=p_val,
+    )
+
+
+def summarize_csv(csv_path: str | Path) -> dict[str, object]:
+    """Compute aggregate metrics from a single per-sample evaluation CSV."""
+    df = pd.read_csv(csv_path)
+    think_col = "think_token_count" if "think_token_count" in df.columns else "think_length"
+    return {
+        "dataset": str(df["dataset"].iloc[0]),
+        "method": str(df["method"].iloc[0]),
+        "n": len(df),
+        "accuracy_pct": round(float(df["is_correct"].mean() * 100.0), 1),
+        "avg_think_tokens": round(float(df[think_col].mean()), 1),
+        "finished_pct": round(float(df["finished_thinking"].mean() * 100.0), 1),
+        "mean_entropy": round(float(df["mean_think_entropy"].mean()), 4),
+    }
+
+
+def summarize_results_dir(results_dir: str | Path = "results") -> pd.DataFrame:
+    """Aggregate all ``*.csv`` evaluation files in ``results_dir`` into a scoreboard DataFrame."""
+    paths = sorted(Path(results_dir).glob("*.csv"))
+    rows = [summarize_csv(p) for p in paths]
+    if not rows:
+        return pd.DataFrame(
+            columns=[
+                "dataset",
+                "method",
+                "n",
+                "accuracy_pct",
+                "avg_think_tokens",
+                "finished_pct",
+                "mean_entropy",
+            ]
+        )
+    return pd.DataFrame(rows)
