@@ -1,0 +1,241 @@
+# BudgetThink / DCM: Diminishing Criterion Model for Adaptive Reasoning Early-Exit
+
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.1%2B-ee4c2c.svg)](https://pytorch.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+> **Training-free, bio-inspired adaptive entropy early-exit that eliminates compulsive overthinking in reasoning LLMs—delivering +28.0 pp accuracy on GSM8K-50 (`p = 0.00131`) and +22.0 pp accuracy on MATH-50 (`p = 0.00342`) while cutting `<think>` tokens by 84.8%–88.1%.**
+
+![Pareto Frontier](assets/pareto_frontier.png)
+
+---
+
+## TL;DR Results (`DeepSeek-R1-Distill-Qwen-1.5B`, `max_new_tokens=1024`)
+
+| Benchmark | Raw R1 (Baseline) | NoWait (SOTA) | Static Entropy ($\tau=0.3$) | **DCM $0.10 \to 0.35$ (Ours)** | Gain vs. Raw R1 | Exact McNemar $p$ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **GSM8K-50** | 48.0% (852.3 tok) | 64.0% (722.8 tok) | 70.0% (56.7 tok) | **76.0% (129.2 tok)** | **+28.0 pp / −84.8% tok** | **$p = 0.00131$** |
+| **MATH-50** | 24.0% (951.8 tok) | 24.0% (941.5 tok) | 28.0% (48.0 tok) | **46.0% (113.2 tok)** | **+22.0 pp / −88.1% tok** | **$p = 0.00342$** |
+
+- **GSM8K-50 Paired Exact McNemar (`dcm_0.10_0.35` vs. `raw_r1`):** `16` DCM wins vs. `2` Raw wins $\implies p = 0.00131$ ($p < 0.005$), `100.0%` `</think>` completion (`58.0%` baseline), `~6.6x` fewer `<think>` tokens.
+- **MATH-50 Paired Exact McNemar (`dcm_0.10_0.35` vs. `raw_r1`):** `12` DCM wins vs. `1` Raw win $\implies p = 0.00342$ ($p < 0.005$), `100.0%` `</think>` completion (`26.0%` baseline), `~8.4x` fewer `<think>` tokens.
+
+---
+
+## The 5-Act Research Story
+
+A core contribution of this repository is documenting the **complete hypothesis-driven progression**, including two negative results that ruled out dead ends and directly isolated the winning mechanism.
+
+### Prologue — Origin (`BudgetThink` $\to$ `ASLI`)
+Compact reasoning models such as `DeepSeek-R1-Distill-Qwen-1.5B` suffer from **compulsive overthinking loops** under practical inference budgets (`1024` tokens). Even after finding the right answer, the unsteered model repeatedly emits self-doubt tokens (`"Wait"`, `"However"`, `"Alternatively"`, `"Hmm"`), exhausting the token budget before closing `</think>` (only `58.0%` completion on GSM8K-50 and `26.0%` on MATH-50).
+
+Hard-banning reflection tokens (**NoWait**, Wang et al., 2025) is too blunt because it suppresses legitimate self-correction along with compulsive looping. This motivated **ASLI (Adaptive Satiation & Lateral Inhibition)**: distinguishing *productive reflection* (high token entropy) from *compulsive looping* (low, flat entropy).
+
+### Act 1 — The Biological Satiation Hypothesis (`ASLI-Fast`)
+Inspired by **semantic satiation** in cognitive neuroscience (repeated exposure dulls neural response), [`ASLIFastEmbeddingHook`](src/dcm/hooks.py) attached a PyTorch forward hook to `model.model.embed_tokens`. When a tracked reflection trigger appeared under flat Shannon entropy, its embedding vector was scaled down by $\gamma^{n-1}$ ($\gamma \in \{0.5, 0.7, 0.85\}$), resetting on genuine entropy spikes ($H_t - \text{EMA}(H) > \delta$).
+
+### Act 2 — Negative Result #1: Layer-0 RMSNorm Scale Invariance
+Across all decay rates ($\gamma \in \{0.5, 0.7, 0.85\}$), `ASLI-Fast` behaved identically to `Raw R1` (`48.0%–50.0%` accuracy / `845.3–849.5` tokens on GSM8K-50; `22.0%` accuracy / `959.5–961.5` tokens on MATH-50).
+
+**Why it failed:** Qwen2 transformer blocks immediately pass embeddings $v \in \mathbb{R}^d$ through **RMSNorm** before Layer-0 self-attention:
+
+$$\text{RMSNorm}(c \cdot v) = \frac{c \cdot v}{\sqrt{\frac{1}{d}\sum_{i=1}^{d} (c v_i)^2 + \epsilon}} \odot g \approx \text{RMSNorm}(v) \quad (c = \gamma^{n-1} > 0)$$
+
+Because RMSNorm is **scale-invariant**, scalar attenuation at the embedding layer is erased before attention ever reads the token (verified numerically in [`test_rmsnorm_invariance.py`](tests/test_rmsnorm_invariance.py) and derived in full in [`NOTES.md`](NOTES.md)).
+
+### Act 3 — Negative Result #2: Logit-Space Satiation Ablation
+To bypass RMSNorm completely, [`LogitSatiationProcessor`](src/dcm/processors.py) moved satiation to the output logit space, applying an entropy-gated progressive penalty ($-\alpha \cdot \text{count}$, $\alpha = 2.5$) to the 16 reflection trigger token IDs after the first occurrence.
+
+**Result:** Exact parity with `Raw R1` (`48.0% / 852.3 tok` on GSM8K-50; `24.0% / 951.8 tok` on MATH-50).
+**Takeaway:** Mild logit suppression of 16 surface keywords cannot stop compulsive overthinking—the model routes around banned phrasing or continues looping until truncation.
+
+### Act 4 — The Static Entropy Diagnostic (Overthinking vs. Underthinking)
+Testing a fixed entropy early-exit threshold ([`StaticEntropyEarlyExitProcessor`](src/dcm/processors.py), $\tau = 0.30$, `window=8`, `streak=5`, `min_think=32`) exposed a sharp benchmark split:
+- **GSM8K-50:** Accuracy jumped to **70.0%** with `100.0%` completion in `56.7` `<think>` tokens.
+- **MATH-50:** It terminated reasoning too early (`48.0` tokens), stalling at **28.0%** accuracy.
+
+A fixed threshold cannot separate easy arithmetic from hard multi-step competition problems.
+
+### Act 5 — The Bio-Inspired Breakthrough: Diminishing Criterion Model (DCM)
+Drawing on **Ackerman's Diminishing Criterion Model (2014)** of human metacognition—where problem-solvers hold a strict confidence criterion early on and gradually relax their stopping threshold as cognitive time accumulates—[`DiminishingCriterionProcessor`](src/dcm/processors.py) replaces the constant threshold with a time-dependent linear schedule $\tau(t)$:
+
+$$\tau(t) = \tau_{\text{start}} + (\tau_{\text{end}} - \tau_{\text{start}}) \cdot \min\left(1,\; \frac{\max(0,\; t - t_{\min})}{T_{\text{horizon}}}\right)$$
+
+- **Early steps ($t$ small):** $\tau(t)$ starts strict ($\tau_{\text{start}} = 0.10$, `min_think = 48`), forcing continued exploration on hard competition problems (`MATH-50`).
+- **Extended reasoning ($t$ large):** $\tau(t)$ relaxes linearly toward $\tau_{\text{end}} = 0.35$ over `horizon = 500` steps. Once the 8-token rolling Shannon entropy $\bar{H}_t < \tau(t)$ for `streak = 5` consecutive steps, DCM cleanly injects `</think>` (`151649`) so the model emits its final `\boxed{}` answer.
+
+---
+
+## Complete Verified Scoreboards
+
+### GSM8K-50 ($n = 50$, `max_new_tokens=1024`)
+
+| Method | Accuracy (%) | Avg `<think>` Tokens | Finished `</think>` (%) | Mean Entropy |
+| :--- | :---: | :---: | :---: | :---: |
+| `raw_r1` (Baseline) | 48.0% | 852.3 | 58.0% | 0.5112 |
+| `asli_fast_g0.85` (Embed Hook) | 48.0% | 846.8 | 60.0% | 0.5098 |
+| `asli_fast_g0.7` (Embed Hook) | 50.0% | 849.5 | 58.0% | 0.5096 |
+| `asli_fast_g0.5` (Embed Hook) | 50.0% | 845.3 | 60.0% | 0.5084 |
+| `logit_satiation_a2.5` (Logit Hook) | 48.0% | 852.3 | 58.0% | 0.5112 |
+| `nowait` (SOTA Ban) | 64.0% | 722.8 | 80.0% | 0.4514 |
+| `static_entropy_0.3` | 70.0% | 56.7 | 100.0% | 0.3844 |
+| `dcm_0.15_0.45` (Ours) | 68.0% | 108.6 | 100.0% | 0.4157 |
+| **`dcm_0.10_0.35` (Ours — Best)** | **76.0%** | **129.2** | **100.0%** | **0.4193** |
+
+### MATH-50 ($n = 50$, `max_new_tokens=1024`)
+
+| Method | Accuracy (%) | Avg `<think>` Tokens | Finished `</think>` (%) | Mean Entropy |
+| :--- | :---: | :---: | :---: | :---: |
+| `raw_r1` (Baseline) | 24.0% | 951.8 | 26.0% | 0.4297 |
+| `asli_fast_g0.85` (Embed Hook) | 22.0% | 961.5 | 26.0% | 0.4382 |
+| `asli_fast_g0.7` (Embed Hook) | 22.0% | 961.0 | 26.0% | 0.4391 |
+| `asli_fast_g0.5` (Embed Hook) | 22.0% | 959.5 | 26.0% | 0.4354 |
+| `logit_satiation_a2.5` (Logit Hook) | 24.0% | 951.8 | 26.0% | 0.4297 |
+| `nowait` (SOTA Ban) | 24.0% | 941.5 | 32.0% | 0.3938 |
+| `static_entropy_0.3` | 28.0% | 48.0 | 100.0% | 0.2915 |
+| `dcm_0.15_0.45` (Ours) | 38.0% | 84.9 | 100.0% | 0.3388 |
+| **`dcm_0.10_0.35` (Ours — Best)** | **46.0%** | **113.2** | **100.0%** | **0.3428** |
+
+> *Phase 0 Sanity Check (`gsm8k_sanity5 | raw_r1`, $n=5$): `60.0%` accuracy, `731.6` avg `<think>` tokens, `80.0%` finished, `0.5414` mean entropy.*
+
+---
+
+## Quickstart
+
+### Installation
+
+```bash
+git clone https://github.com/Omthoughts/budget-think.git
+cd budget-think
+pip install -e ".[dev]"
+```
+
+### CLI Usage
+
+```bash
+# 1. Recompute verified scoreboards and exact paired McNemar p-values from results/*.csv
+python scripts/compute_stats.py
+
+# 2. Run DCM evaluation on GSM8K-50 or MATH-50 (requires GPU for 1.5B inference)
+python scripts/run_eval.py --dataset gsm8k50 --method dcm_0.10_0.35 --batch-size 4 --max-new-tokens 1024
+python scripts/run_eval.py --dataset math50 --method dcm_0.10_0.35 --batch-size 4 --max-new-tokens 1024
+
+# 3. Regenerate the Pareto frontier figure cleanly
+python scripts/plot_pareto.py --output assets/pareto_frontier.png
+
+# 4. Run CPU-only unit tests (no model download required)
+pytest -v tests/
+```
+
+### Python API Example
+
+```python
+from transformers import LogitsProcessorList
+from dcm import (
+    THINK_END_ID,
+    DiminishingCriterionProcessor,
+    evaluate_dataset,
+    load_benchmark,
+    load_model_and_tokenizer,
+)
+
+model, tokenizer = load_model_and_tokenizer("deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B")
+dataset = load_benchmark("gsm8k50")
+
+df = evaluate_dataset(
+    model=model,
+    tokenizer=tokenizer,
+    dataset=dataset,
+    dataset_name="gsm8k50",
+    method_name="dcm_0.10_0.35",
+    logits_processor_fn=lambda bs: LogitsProcessorList([
+        DiminishingCriterionProcessor(
+            think_end_id=THINK_END_ID,
+            tau_start=0.10,
+            tau_end=0.35,
+            horizon=500,
+            window=8,
+            streak=5,
+            min_think=48,
+            batch_size=bs,
+        )
+    ]),
+    batch_size=4,
+    max_new_tokens=1024,
+)
+```
+
+---
+
+## Repository Structure
+
+```text
+budget-think/
+├── README.md
+├── NOTES.md
+├── LICENSE
+├── pyproject.toml
+├── requirements.txt
+├── assets/
+│   └── pareto_frontier.png
+├── notebooks/
+│   └── asli_dcm_experiments.ipynb
+├── results/
+│   ├── gsm8k50_dcm_0.10_0.35.csv
+│   ├── gsm8k50_dcm_0.15_0.45.csv
+│   ├── gsm8k50_logit_satiation_a2.5.csv
+│   ├── math50_dcm_0.10_0.35.csv
+│   ├── math50_dcm_0.15_0.45.csv
+│   └── math50_logit_satiation_a2.5.csv
+├── scripts/
+│   ├── compute_stats.py
+│   ├── plot_pareto.py
+│   └── run_eval.py
+├── src/dcm/
+│   ├── __init__.py
+│   ├── datasets.py
+│   ├── evaluation.py
+│   ├── hooks.py
+│   ├── processors.py
+│   └── stats.py
+└── tests/
+    ├── test_metrics.py
+    ├── test_processors.py
+    └── test_rmsnorm_invariance.py
+```
+
+---
+
+## Phase 4/5 Roadmap
+
+- **Scale Benchmarks:** Run full **MATH-500** ($n = 500$) and **GSM8K-200 / full 1,319** test sets.
+- **Extended Token Budgets:** Evaluate `max_new_tokens` at `2048` and `4096` to measure DCM efficiency when truncation pressure is reduced.
+- **Cross-Model Generalization:** Benchmark `DeepSeek-R1-Distill-Qwen-7B`, `DeepSeek-R1-Distill-Llama-8B`, and `Qwen3` reasoning models.
+- **Non-Linear Schedules:** Compare linear $\tau(t)$ against cosine, exponential, and uncertainty-adaptive schedules.
+- **Module 2 (`ASLI-Full`):** Investigate Default Mode Network (DMN) vs. Task Positive Network (TPN) **lateral attention-head inhibition**—mechanistically targeting rumination heads inside transformer attention layers rather than scalar embedding norms.
+
+---
+
+## References
+
+- **DeepSeek-R1:** DeepSeek-AI (2025). *DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning.* [arXiv:2501.12948](https://arxiv.org/abs/2501.12948)
+- **NoWait:** Wang et al. (2025). *Wait, We Don't Need to "Wait"! Removing Thinking Tokens Improves Reasoning Efficiency.* [arXiv:2506.08343](https://arxiv.org/abs/2506.08343)
+- **EAT (Entropy-based Early Exit):** [arXiv:2509.26522](https://arxiv.org/html/2509.26522v1)
+- **STU-PID:** [arXiv:2506.18831](https://arxiv.org/html/2506.18831v2)
+- **VERS:** [arXiv:2611.03040](https://arxiv.org/html/2611.03040v1)
+- **REBALANCE (ICLR 2026):** [ICLR 2026 Conference Paper](https://proceedings.iclr.cc/paper_files/paper/2026/file/21c426323068204f4199c490d730e88e-Paper-Conference.pdf)
+- **Cognitive Psychology Inspiration:** Ackerman, R. (2014). *The Diminishing Criterion Model for Metacognitive Regulation of Time Investment.* Journal of Experimental Psychology: General.
+
+---
+
+## Citation
+
+```bibtex
+@misc{maske2026dcm,
+  author       = {Om Maske},
+  title        = {BudgetThink: Diminishing Criterion Model for Adaptive Early-Exit in Reasoning LLMs},
+  year         = {2026},
+  howpublished = {\url{https://github.com/Omthoughts/budget-think}},
+  note         = {MIT License}
+}
+```
