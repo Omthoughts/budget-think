@@ -30,7 +30,13 @@ if TYPE_CHECKING:
         StaticEntropyEarlyExitProcessor,
         compute_shannon_entropy,
     )
-    from .stats import McNemarResult, exact_mcnemar_test, summarize_csv, summarize_results_dir
+    from .stats import (
+        McNemarResult,
+        exact_mcnemar_test,
+        summarize_completion_subsets,
+        summarize_csv,
+        summarize_results_dir,
+    )
 
 _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "load_benchmark": (".datasets", "load_benchmark"),
@@ -58,6 +64,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "compute_shannon_entropy": (".processors", "compute_shannon_entropy"),
     "McNemarResult": (".stats", "McNemarResult"),
     "exact_mcnemar_test": (".stats", "exact_mcnemar_test"),
+    "summarize_completion_subsets": (".stats", "summarize_completion_subsets"),
     "summarize_csv": (".stats", "summarize_csv"),
     "summarize_results_dir": (".stats", "summarize_results_dir"),
 }
@@ -88,6 +95,7 @@ __all__ = [
     "load_gsm8k",
     "load_math500",
     "load_model_and_tokenizer",
+    "summarize_completion_subsets",
     "summarize_csv",
     "summarize_results_dir",
 ]

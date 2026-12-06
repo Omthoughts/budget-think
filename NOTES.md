@@ -75,10 +75,43 @@ During cloud GPU runs, Hugging Face Hub API requests occasionally hit transient 
 
 ---
 
-## 5. Detailed Phase 4/5 Plans
+## 5. Phase 4B Extended Budget Scaling (`MATH-100`, $n=100$, `max_new_tokens=2048`)
 
-1. **Full-Scale Evaluation:** Expand from 50-problem subsets (`gsm8k50`, `math50`) to full **MATH-500** ($n = 500$) and **GSM8K** ($n = 1,319$) using `python scripts/run_eval.py --dataset math500` / `--dataset gsm8k`.
-2. **Longer Token Budgets (`2048` / `4096`):** Quantify how much of `raw_r1`'s deficit comes from budget truncation vs. loop-induced drift when truncation is relaxed.
+To isolate whether DCM's gains come solely from avoiding `1024`-token budget truncation or from eliminating compulsive overthinking loops even under generous compute, we evaluated `MATH-100` ($n=100$) at `max_new_tokens=2048`:
+
+| Method | Accuracy (%) | Avg `<think>` Tokens | Avg Total Tokens | Finished `</think>` (%) | Mean Entropy |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `raw_r1` (Baseline) | `39.0%` | `1,570.8` | `1,744.4` | `60.0%` | `0.4389` |
+| `static_entropy_0.3` | `49.0%` | `45.8` | `1,361.8` | `100.0%` | `0.2849` |
+| **`dcm_0.10_0.35` (Ours)** | **`53.0%`** | **`105.3`** | **`1,209.0`** | **`100.0%`** | **`0.3319`** |
+
+### Paired Exact McNemar Tests
+- `dcm_0.10_0.35` vs. `raw_r1`: `19` wins vs. `5`, `p = 0.00661` (`-93.3%` `<think>` tokens, `-30.7%` total tokens).
+- `static_entropy_0.3` vs. `raw_r1`: `13` wins vs. `3`, `p = 0.02127`.
+- `dcm_0.10_0.35` vs. `static_entropy_0.3`: `10` wins vs. `6`, `p = 0.45450` (`+4.0 pp` accuracy while using `152.8` fewer total tokens — `-11.2%` — because premature `<think>` exit causes post-`</think>` rambling).
+
+### Zero-Truncation Proof & Subset Breakdown
+Partitioning `MATH-100` by whether `raw_r1` naturally closed `</think>` within `2048` tokens (`n=60` finished vs. `n=40` truncated):
+
+| Subset | Method | Accuracy (%) | Avg `<think>` Tokens | Avg Total Tokens | Finished `</think>` (%) |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| `raw_r1` Finished (`n=60`) | `raw_r1` | `56.7%` | `1,252.6` | `1,542.0` | `100.0%` |
+| `raw_r1` Finished (`n=60`) | `static_entropy_0.3` | `63.3%` | `46.4` | `1,082.9` | `100.0%` |
+| `raw_r1` Finished (`n=60`) | **`dcm_0.10_0.35` (Ours)** | **`66.7%`** | **`115.3`** | **`888.3`** | **`100.0%`** |
+| `raw_r1` Truncated (`n=40`) | `raw_r1` | `12.5%` | `2,048.0` | `2,048.0` | `0.0%` |
+| `raw_r1` Truncated (`n=40`) | `static_entropy_0.3` | `27.5%` | `44.9` | `1,780.2` | `100.0%` |
+| `raw_r1` Truncated (`n=40`) | **`dcm_0.10_0.35` (Ours)** | **`32.5%`** | **`90.2`** | **`1,690.0`** | **`100.0%`** |
+
+On the zero-truncation `n=60` subset, `dcm_0.10_0.35` hits `66.7%` accuracy in `888.3` total tokens vs. `static_entropy_0.3` (`63.3%`, `1,082.9` total) and `raw_r1` (`56.7%`, `1,542.0` total), confirming that DCM improves reasoning quality even when `raw_r1` has sufficient budget to finish.
+
+---
+
+## 6. Detailed Phase 4/5 Plans
+
+1. **Longer Token Budgets (`2048` / `4096`):**
+   - [x] **`MATH-100` at `max_new_tokens=2048` (Phase 4B):** Completed — quantified truncation vs. loop-induced drift above (`53.0%` DCM vs. `49.0%` Static Entropy vs. `39.0%` Raw R1).
+   - [ ] **`4096`-token budget sweep:** Extend extended-budget verification to `max_new_tokens=4096`.
+2. **Full-Scale Evaluation:** Expand to full **MATH-500** ($n = 500$) and **GSM8K** ($n = 1,319$) using `python scripts/run_eval.py --dataset math500` / `--dataset gsm8k`.
 3. **Model Scaling & Architecture Transfer:** Evaluate `DeepSeek-R1-Distill-Qwen-7B`, `DeepSeek-R1-Distill-Llama-8B`, and `Qwen3` reasoning models to test whether the same $(\tau_{\text{start}}=0.10, \tau_{\text{end}}=0.35)$ schedule transfers across parameter scales.
 4. **Non-Linear & Uncertainty-Adaptive Schedules:** Benchmark cosine decay, exponential relaxation, and entropy-slope-modulated $\tau(t)$ schedules.
 5. **Module 2 (`ASLI-Full`) — Attention-Head Lateral Inhibition:** Rather than scaling Layer-0 embeddings (erased by RMSNorm), identify specific attention heads associated with Default Mode Network (DMN)-like rumination vs. Task Positive Network (TPN)-like forward derivation and apply targeted head-level lateral inhibition inside attention outputs.

@@ -59,19 +59,31 @@ def exact_mcnemar_test(
     )
 
 
-def summarize_csv(csv_path: str | Path) -> dict[str, object]:
-    """Compute aggregate metrics from a single per-sample evaluation CSV."""
-    df = pd.read_csv(csv_path)
+def _summarize_df(
+    df: pd.DataFrame,
+    dataset: str | None = None,
+    method: str | None = None,
+) -> dict[str, object]:
+    """Compute aggregate metrics from an in-memory per-sample evaluation DataFrame."""
     think_col = "think_token_count" if "think_token_count" in df.columns else "think_length"
+    total_col = "total_token_count" if "total_token_count" in df.columns else "total_length"
+    avg_total = round(float(df[total_col].mean()), 1) if total_col in df.columns else float("nan")
     return {
-        "dataset": str(df["dataset"].iloc[0]),
-        "method": str(df["method"].iloc[0]),
+        "dataset": dataset if dataset is not None else str(df["dataset"].iloc[0]),
+        "method": method if method is not None else str(df["method"].iloc[0]),
         "n": len(df),
         "accuracy_pct": round(float(df["is_correct"].mean() * 100.0), 1),
         "avg_think_tokens": round(float(df[think_col].mean()), 1),
+        "avg_total_tokens": avg_total,
         "finished_pct": round(float(df["finished_thinking"].mean() * 100.0), 1),
         "mean_entropy": round(float(df["mean_think_entropy"].mean()), 4),
     }
+
+
+def summarize_csv(csv_path: str | Path) -> dict[str, object]:
+    """Compute aggregate metrics from a single per-sample evaluation CSV."""
+    df = pd.read_csv(csv_path)
+    return _summarize_df(df)
 
 
 def summarize_results_dir(results_dir: str | Path = "results") -> pd.DataFrame:
@@ -86,8 +98,33 @@ def summarize_results_dir(results_dir: str | Path = "results") -> pd.DataFrame:
                 "n",
                 "accuracy_pct",
                 "avg_think_tokens",
+                "avg_total_tokens",
                 "finished_pct",
                 "mean_entropy",
             ]
         )
+    return pd.DataFrame(rows)
+
+
+def summarize_completion_subsets(
+    csv_paths: Sequence[str | Path],
+    reference_csv: str | Path,
+) -> pd.DataFrame:
+    """Break down each method by whether ``reference_csv`` finished ``</think>`` or truncated."""
+    ref_df = pd.read_csv(reference_csv)
+    finished_mask = ref_df["finished_thinking"].astype(int) == 1
+    subsets = [
+        (f"raw_r1_finished (n={int(finished_mask.sum())})", finished_mask),
+        (f"raw_r1_truncated (n={int((~finished_mask).sum())})", ~finished_mask),
+    ]
+    rows: list[dict[str, object]] = []
+    for subset_label, mask in subsets:
+        for path in csv_paths:
+            df = pd.read_csv(path)
+            sub_df = df.loc[mask.values]
+            if sub_df.empty:
+                continue
+            summary = _summarize_df(sub_df)
+            summary["subset"] = subset_label
+            rows.append(summary)
     return pd.DataFrame(rows)

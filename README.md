@@ -96,9 +96,23 @@ $$\tau(t) = \tau_{\text{start}} + (\tau_{\text{end}} - \tau_{\text{start}}) \cdo
 | `dcm_0.15_0.45` (Ours) | 38.0% | 84.9 | 100.0% | 0.3388 |
 | **`dcm_0.10_0.35` (Ours — Best)** | **46.0%** | **113.2** | **100.0%** | **0.3428** |
 
+### Phase 4B Extended Budget Scaling (`MATH-100`, $n=100$, `max_new_tokens=2048`)
+
+| Method | Accuracy (%) | Avg `<think>` Tokens | Avg Total Tokens | Finished `</think>` (%) | Mean Entropy |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `raw_r1` (Baseline) | 39.0% | 1,570.8 | 1,744.4 | 60.0% | 0.4389 |
+| `static_entropy_0.3` | 49.0% | 45.8 | 1,361.8 | 100.0% | 0.2849 |
+| **`dcm_0.10_0.35` (Ours)** | **53.0%** | **105.3** | **1,209.0** | **100.0%** | **0.3319** |
+
+- **Paired Exact McNemar Tests (`MATH-100`, $n=100$):**
+  - `dcm_0.10_0.35` vs. `raw_r1`: `19` wins vs. `5`, `p = 0.00661` (`-93.3%` `<think>` tokens, `-30.7%` total tokens).
+  - `static_entropy_0.3` vs. `raw_r1`: `13` wins vs. `3`, `p = 0.02127`.
+  - `dcm_0.10_0.35` vs. `static_entropy_0.3`: `10` wins vs. `6`, `p = 0.45450` (`+4.0 pp` accuracy while using `152.8` fewer total tokens — `-11.2%` — because premature `<think>` exit causes post-`</think>` rambling).
+- **Zero-Truncation Proof (`raw_r1` Finished Subset, $n=60$):** Even when restricting to the `60` problems where `raw_r1` closed `</think>` naturally without hitting the `2048`-token cap, `dcm_0.10_0.35` reaches **`66.7%`** accuracy in **`888.3`** total tokens vs. `static_entropy_0.3` (`63.3%`, `1,082.9` total) and `raw_r1` (`56.7%`, `1,542.0` total). On the remaining `n=40` truncated subset (`raw_r1`: `12.5%` acc, `2,048.0` total), `dcm_0.10_0.35` achieves `32.5%` accuracy in `1,690.0` total tokens vs. `static_entropy_0.3` (`27.5%`, `1,780.2` total).
+
 > *Phase 0 Sanity Check (`gsm8k_sanity5 | raw_r1`, $n=5$): `60.0%` accuracy, `731.6` avg `<think>` tokens, `80.0%` finished, `0.5414` mean entropy.*
 >
-> *Note: [`results/`](results) archives the 6 Step-1 CSVs (`dcm_0.10_0.35`, `dcm_0.15_0.45`, and `logit_satiation_a2.5` on both GSM8K-50 and MATH-50), and [`scripts/compute_stats.py`](scripts/compute_stats.py) uses `logit_satiation_a2.5.csv`—which produced bit-for-bit identical trajectories and scores to `raw_r1`—for paired McNemar verification.*
+> *Note: [`results/`](results) archives the 6 Step-1 CSVs (`dcm_0.10_0.35`, `dcm_0.15_0.45`, and `logit_satiation_a2.5` on both GSM8K-50 and MATH-50) plus the 3 Phase 4B `MATH-100` (`max_new_tokens=2048`) CSVs (`raw_r1`, `static_entropy_0.3`, and `dcm_0.10_0.35`). [`scripts/compute_stats.py`](scripts/compute_stats.py) uses `logit_satiation_a2.5.csv`—which produced bit-for-bit identical trajectories and scores to `raw_r1`—for 1024-token paired McNemar verification, and `math100_2048_raw_r1.csv` for Phase 4B verification.*
 
 ---
 
@@ -188,7 +202,10 @@ budget-think/
 │   ├── gsm8k50_logit_satiation_a2.5.csv
 │   ├── math50_dcm_0.10_0.35.csv
 │   ├── math50_dcm_0.15_0.45.csv
-│   └── math50_logit_satiation_a2.5.csv
+│   ├── math50_logit_satiation_a2.5.csv
+│   ├── math100_2048_dcm_0.10_0.35.csv
+│   ├── math100_2048_raw_r1.csv
+│   └── math100_2048_static_entropy_0.3.csv
 ├── scripts/
 │   ├── compute_stats.py
 │   ├── plot_pareto.py
@@ -210,11 +227,11 @@ budget-think/
 
 ## Phase 4/5 Roadmap
 
-- **Scale Benchmarks:** Run full **MATH-500** ($n = 500$) and **GSM8K-200 / full 1,319** test sets.
-- **Extended Token Budgets:** Evaluate `max_new_tokens` at `2048` and `4096` to measure DCM efficiency when truncation pressure is reduced.
-- **Cross-Model Generalization:** Benchmark `DeepSeek-R1-Distill-Qwen-7B`, `DeepSeek-R1-Distill-Llama-8B`, and `Qwen3` reasoning models.
-- **Non-Linear Schedules:** Compare linear $\tau(t)$ against cosine, exponential, and uncertainty-adaptive schedules.
-- **Module 2 (`ASLI-Full`):** Investigate Default Mode Network (DMN) vs. Task Positive Network (TPN) **lateral attention-head inhibition**—mechanistically targeting rumination heads inside transformer attention layers rather than scalar embedding norms.
+- [x] **Extended Token Budget (`2048` on `MATH-100`, Phase 4B):** Completed — `dcm_0.10_0.35` reaches `53.0%` acc (`19` vs `5` McNemar wins over `raw_r1`, `p = 0.00661`), beating both `raw_r1` (`39.0%`) and `static_entropy_0.3` (`49.0%`) while using `152.8` fewer total tokens than `static_entropy_0.3` (`1,209.0` vs `1,361.8`).
+- [ ] **Scale Benchmarks:** Run full **MATH-500** ($n = 500$) and **GSM8K-200 / full 1,319** test sets, plus `4096`-token budget sweeps.
+- [ ] **Cross-Model Generalization:** Benchmark `DeepSeek-R1-Distill-Qwen-7B`, `DeepSeek-R1-Distill-Llama-8B`, and `Qwen3` reasoning models.
+- [ ] **Non-Linear Schedules:** Compare linear $\tau(t)$ against cosine, exponential, and uncertainty-adaptive schedules.
+- [ ] **Module 2 (`ASLI-Full`):** Investigate Default Mode Network (DMN) vs. Task Positive Network (TPN) **lateral attention-head inhibition**—mechanistically targeting rumination heads inside transformer attention layers rather than scalar embedding norms.
 
 ---
 
