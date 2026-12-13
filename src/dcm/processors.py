@@ -37,6 +37,8 @@ class DiminishingCriterionProcessor(LogitsProcessor):
         streak: int = 5,
         min_think: int = 48,
         batch_size: int | None = None,
+        ban_reopen_think: bool = False,
+        think_start_token_id: int = THINK_START_ID,
     ) -> None:
         self.think_end_id = int(think_end_id)
         self.tau_start = float(tau_start)
@@ -45,6 +47,8 @@ class DiminishingCriterionProcessor(LogitsProcessor):
         self.window = int(window)
         self.streak = int(streak)
         self.min_think = int(min_think)
+        self.ban_reopen_think = bool(ban_reopen_think)
+        self.think_start_token_id = int(think_start_token_id)
 
         self.in_think: list[bool] | None = None
         self.step: int = 0
@@ -80,6 +84,8 @@ class DiminishingCriterionProcessor(LogitsProcessor):
             if self.in_think[b] and input_ids[b, -1].item() == self.think_end_id:
                 self.in_think[b] = False
             if not self.in_think[b]:
+                if self.ban_reopen_think:
+                    scores[b, self.think_start_token_id] = float("-inf")
                 continue
 
             self.ent_hist[b].append(float(ent[b].item()))

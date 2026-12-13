@@ -20,6 +20,35 @@
 - **GSM8K-50 Paired Exact McNemar (`dcm_0.10_0.35` vs. `raw_r1`):** `16` DCM wins vs. `2` Raw wins $\implies p = 0.00131$ ($p < 0.005$), `100.0%` `</think>` completion (`58.0%` baseline), `~6.6x` fewer `<think>` tokens.
 - **MATH-50 Paired Exact McNemar (`dcm_0.10_0.35` vs. `raw_r1`):** `12` DCM wins vs. `1` Raw win $\implies p = 0.00342$ ($p < 0.005$), `100.0%` `</think>` completion (`26.0%` baseline), `~8.4x` fewer `<think>` tokens.
 
+![Cross-Scale & Cross-Domain Summary](assets/cross_scale_cross_domain_summary.png)
+
+---
+
+## Phase 6: Zero-Shot Coding Transfer (HumanEval+, DeepSeek-R1-Distill-Qwen-1.5B, max_new_tokens=2048, n=164)
+
+![HumanEval+ 4-Way Comparison](assets/humaneval_plus_4way_comparison.png)
+
+### 4-Way Verified Scoreboard (`DeepSeek-R1-Distill-Qwen-1.5B`, `HumanEval+`, `max_new_tokens=2048`, $n=164$)
+
+Transferred **zero-shot from math with the same frozen DCM schedule** ($\tau_{\text{start}}=0.10 \to \tau_{\text{end}}=0.35$, `horizon=500`, `window=8`, `streak=5`, `min_think=48`):
+
+| Method | Base Pass@1 | Strict Plus Pass@1 | Avg `<think>` Tokens | Avg Total Tokens | Finished `</think>` (%) | Hit `2,048` Cap (%) | Reopened `<think>` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `raw_r1` (Baseline) | 29.27% (48/164) | 28.05% (46/164) | 1,718.0 | 1,872.5 | 41.5% | 70.7% | — |
+| `dcm_0.10_0.35` (v1) | 52.44% (86/164, +23.17 pp) | 50.00% (82/164, +21.95 pp) | 281.0 (−83.6%) | 1,140.3 (−39.1%) | 100.0% | 19.5% | — |
+| `dcm_v2_0.10_0.35` (`ban_reopen_think=True`) | 53.66% (88/164, +24.39 pp) | 48.78% (80/164, +20.73 pp) | 266.7 (−84.5%) | 1,037.0 (−44.6%, −9.1% vs. v1) | 100.0% | 15.9% | 0 / 164 |
+| `fixed_cap_280` (coding-oracle cap) | 57.93% (95/164) | 51.83% (85/164) | 281.0 | 926.0 | 100.0% | 12.8% | 10 / 164 |
+
+- **Paired Exact McNemar (`Strict Plus` vs. `raw_r1`):**
+  - `dcm_0.10_0.35` (v1) vs. `raw_r1`: `44` wins vs. `8` losses $\implies$ **$p = 4.04 \times 10^{-7}$** (`+21.95 pp` Strict Plus, `+23.17 pp` Base).
+  - `dcm_v2_0.10_0.35` vs. `raw_r1`: `41` wins vs. `7` losses $\implies$ **$p = 6.24 \times 10^{-7}$** (`+20.73 pp` Strict Plus, `+24.39 pp` Base).
+  - `fixed_cap_280` vs. DCM: statistically tied on `Strict Plus` with both `dcm_0.10_0.35` (**`p = 0.755`**) and `dcm_v2_0.10_0.35` (**`p = 0.442`**).
+
+### Mechanistic Takeaways
+
+1. **Zero-shot cross-domain budget discovery:** One frozen rule (`tau`: `0.10` $\to$ `0.35`) automatically spent `94` `<think>` tokens on 7B math, `111` on 1.5B math, and `267–281` on 1.5B coding—matching a coding-oracle fixed cap statistically on Strict Plus without retuning.
+2. **Post-exit overthinking is a learned habit, not just `<think>`-tag re-entry:** DCM-v2 (`ban_reopen_think=True`) eliminated tag relapses (`0/164`) and cut total tokens `9.1%` (`1,140.3` $\to$ `1,037.0`), yet `19/164` tasks still failed via untagged plain-text chain-of-thought rambling after `</think>`.
+
 ---
 
 ## Phase 5: Cross-Scale Generalization (`DeepSeek-R1-Distill-Qwen-7B`, `MATH-100`, `max_new_tokens=2048`)
@@ -236,6 +265,8 @@ budget-think/
 ├── pyproject.toml
 ├── requirements.txt
 ├── assets/
+│   ├── cross_scale_cross_domain_summary.png
+│   ├── humaneval_plus_4way_comparison.png
 │   ├── math500_2048_scoreboard.png
 │   ├── pareto_frontier.png
 │   └── qwen7b_scaling_comparison.png
@@ -254,6 +285,14 @@ budget-think/
 │   ├── math500_2048_dcm_0.10_0.35.csv
 │   ├── math500_2048_raw_r1.csv
 │   ├── math500_2048_static_entropy_0.3.csv
+│   ├── qwen1.5b_humaneval_plus_2048_dcm_0.10_0.35.csv
+│   ├── qwen1.5b_humaneval_plus_2048_dcm_0.10_0.35_eval_results.json
+│   ├── qwen1.5b_humaneval_plus_2048_dcm_v2_0.10_0.35.csv
+│   ├── qwen1.5b_humaneval_plus_2048_dcm_v2_0.10_0.35_eval_results.json
+│   ├── qwen1.5b_humaneval_plus_2048_fixed_cap_280.csv
+│   ├── qwen1.5b_humaneval_plus_2048_fixed_cap_280_eval_results.json
+│   ├── qwen1.5b_humaneval_plus_2048_raw_r1.csv
+│   ├── qwen1.5b_humaneval_plus_2048_raw_r1_eval_results.json
 │   ├── qwen7b_math100_2048_dcm_0.10_0.35.csv
 │   └── qwen7b_math100_2048_raw_r1.csv
 ├── scripts/
@@ -275,12 +314,13 @@ budget-think/
 
 ---
 
-## Phase 4/5 Roadmap
+## Phase 4–6 Roadmap
 
 - [x] **Extended Token Budget (`2048` on `MATH-100`, Phase 4B):** Completed — `dcm_0.10_0.35` reaches `53.0%` acc (`19` vs `5` McNemar wins over `raw_r1`, `p = 0.00661`), beating both `raw_r1` (`39.0%`) and `static_entropy_0.3` (`49.0%`) while using `152.8` fewer total tokens than `static_entropy_0.3` (`1,209.0` vs `1,361.8`).
 - [x] **Full `MATH-500` (`max_new_tokens=2048`, $n=500$, Phase 4A):** Completed — `dcm_0.10_0.35` reaches `50.6%` acc (`74` vs `30` McNemar wins over `raw_r1`, `p = 1.89e-5`), cutting `<think>` tokens by `93.2%` (`111.1` vs `1,629.4`) and total tokens by `30.0%` (`1,242.2` vs `1,774.0`) vs. `raw_r1` (`41.8%`), and `-9.6%` fewer total tokens than `static_entropy_0.3` (`1,373.5`, `48.0%`).
-- [ ] **Slower Horizon Ablation & Full GSM8K:** Test slower DCM relaxation horizons (`horizon=1000`–`1500`) to preserve accuracy on naturally finishing chains, plus full **GSM8K** ($n = 1,319$) and `4096`-token budget sweeps.
 - [x] **Cross-Model Generalization (7B Transfer, Phase 5):** Completed on `DeepSeek-R1-Distill-Qwen-7B` (`MATH-100`, `max_new_tokens=2048`, zero retuning) — `61.0%` vs `47.0%` (`+14.0 pp`, `p = 0.00434`, `-94.0%` `<think>` tokens, `-39.7%` total tokens). Remaining targets: `DeepSeek-R1-Distill-Llama-8B` and `Qwen3` reasoning models.
+- [x] **Zero-Shot Coding Transfer (`HumanEval+`, Phase 6):** Completed on `DeepSeek-R1-Distill-Qwen-1.5B` (`n=164`, `max_new_tokens=2048`, zero retuning) — `dcm_0.10_0.35` reaches `50.00%` Strict Plus (`+21.95 pp`, `p = 4.04e-7`, `281.0` `<think>` tokens), `dcm_v2_0.10_0.35` (`ban_reopen_think=True`) eliminates tag relapses (`0/164`) and cuts total tokens `9.1%` vs. v1 (`48.78%` Strict Plus / `53.66%` Base, `p = 6.24e-7`), statistically matching the `fixed_cap_280` coding-oracle cap (`51.83%` Strict Plus; `p = 0.755` / `p = 0.442`).
+- [ ] **Slower Horizon Ablation & Full GSM8K:** Test slower DCM relaxation horizons (`horizon=1000`–`1500`) to preserve accuracy on naturally finishing chains, plus full **GSM8K** ($n = 1,319$) and `4096`-token budget sweeps.
 - [ ] **Non-Linear Schedules:** Compare linear $\tau(t)$ against cosine, exponential, and uncertainty-adaptive schedules.
 - [ ] **Module 2 (`ASLI-Full`):** Investigate Default Mode Network (DMN) vs. Task Positive Network (TPN) **lateral attention-head inhibition**—mechanistically targeting rumination heads inside transformer attention layers rather than scalar embedding norms.
 

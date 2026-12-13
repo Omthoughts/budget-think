@@ -9,6 +9,7 @@ import torch
 
 from dcm.processors import (
     THINK_END_ID,
+    THINK_START_ID,
     DiminishingCriterionProcessor,
     LogitSatiationProcessor,
     NoWaitProcessor,
@@ -168,3 +169,80 @@ def test_logit_satiation_progressive_penalty_and_spike_reset() -> None:
     out4 = proc(torch.tensor([[10]]), uniform)
     assert proc.counts == [0]
     assert out4[0, 10].item() == pytest.approx(0.0)
+
+
+def test_dcm_v2_ban_reopen_think_default_disabled() -> None:
+    vocab_size = 151660
+    proc = DiminishingCriterionProcessor(
+        think_end_id=THINK_END_ID,
+        tau_start=0.10,
+        tau_end=0.35,
+        horizon=500,
+        window=3,
+        streak=2,
+        min_think=5,
+        batch_size=1,
+    )
+    assert proc.ban_reopen_think is False
+    assert proc.think_start_token_id == THINK_START_ID
+
+    # Natural </think> exit leaves post-exit scores (including THINK_START_ID) untouched
+    post_scores = _peaked_scores(vocab_size, target_id=THINK_START_ID)
+    out = proc(torch.tensor([[THINK_END_ID]], dtype=torch.long), post_scores.clone())
+    assert proc.in_think == [False]
+    assert torch.equal(out, post_scores)
+
+
+def test_dcm_v2_ban_reopen_think_masks_only_after_exit() -> None:
+    vocab_size = 151660
+    proc = DiminishingCriterionProcessor(
+        think_end_id=THINK_END_ID,
+        tau_start=0.10,
+        tau_end=0.35,
+        horizon=500,
+        window=3,
+        streak=2,
+        min_think=5,
+        batch_size=2,
+        ban_reopen_think=True,
+    )
+    assert proc.ban_reopen_think is True
+
+    # Before </think>: seq 0 still inside <think>, seq 1 exits naturally via THINK_END_ID
+    s1 = _uniform_scores(vocab_size).repeat(2, 1)
+    s1[0, THINK_START_ID] = 3.5
+    s1[1, THINK_START_ID] = 3.5
+    out1 = proc(torch.tensor([[42], [THINK_END_ID]], dtype=torch.long), s1)
+
+    assert proc.in_think == [True, False]
+    assert out1[0, THINK_START_ID].item() == pytest.approx(3.5)
+    assert out1[1, THINK_START_ID].item() == float("-inf")
+    assert out1[1, 5].item() == pytest.approx(0.0)
+
+    # Next steps before seq 0 exits: seq 0 remains unmasked, seq 1 remains masked
+    for _ in range(3):
+        s_loop = _peaked_scores(vocab_size, target_id=7).repeat(2, 1)
+        s_loop[:, THINK_START_ID] = 2.0
+        out_loop = proc(torch.tensor([[42], [99]], dtype=torch.long), s_loop)
+        assert out_loop[0, THINK_START_ID].item() == pytest.approx(2.0)
+        assert out_loop[1, THINK_START_ID].item() == float("-inf")
+
+    # Step 5 & 6: seq 0 triggers DCM forced </think> on step 6
+    s_trig1 = _peaked_scores(vocab_size, target_id=7).repeat(2, 1)
+    s_trig1[:, THINK_START_ID] = 2.0
+    out_trig1 = proc(torch.tensor([[42], [99]], dtype=torch.long), s_trig1)
+    assert proc.in_think == [True, False]
+    assert out_trig1[0, THINK_START_ID].item() == pytest.approx(2.0)
+
+    s_trig2 = _peaked_scores(vocab_size, target_id=7).repeat(2, 1)
+    out_trig2 = proc(torch.tensor([[42], [99]], dtype=torch.long), s_trig2)
+    assert proc.in_think == [False, False]
+    assert torch.argmax(out_trig2[0]).item() == THINK_END_ID
+
+    # Subsequent decode step after DCM-forced </think>: both sequences mask THINK_START_ID to -inf
+    s_post = _peaked_scores(vocab_size, target_id=7).repeat(2, 1)
+    s_post[:, THINK_START_ID] = 5.0
+    out_post = proc(torch.tensor([[THINK_END_ID], [100]], dtype=torch.long), s_post)
+    assert out_post[0, THINK_START_ID].item() == float("-inf")
+    assert out_post[1, THINK_START_ID].item() == float("-inf")
+    assert out_post[0, 7].item() == pytest.approx(40.0)
