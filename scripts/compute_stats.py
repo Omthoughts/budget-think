@@ -12,7 +12,23 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from dcm.stats import exact_mcnemar_test, summarize_completion_subsets, summarize_results_dir
+from dcm.stats import (
+    exact_mcnemar_test,
+    paired_subset_mcnemar,
+    summarize_completion_subsets,
+    summarize_results_dir,
+)
+
+SCOREBOARD_RENAME = {
+    "dataset": "Dataset",
+    "method": "Method",
+    "n": "N",
+    "accuracy_pct": "Accuracy (%)",
+    "avg_think_tokens": "Avg <think> Tokens",
+    "avg_total_tokens": "Avg Total Tokens",
+    "finished_pct": "Finished </think> (%)",
+    "mean_entropy": "Mean Entropy",
+}
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -26,6 +42,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Directory containing evaluation CSVs (default: results/).",
     )
     return parser.parse_args(argv)
+
+
+def _format_p(p_val: float) -> str:
+    return f"{p_val:.2e} ({p_val:.5f})" if p_val < 1e-4 else f"{p_val:.5f}"
+
+
+def _print_scoreboard_section(title: str, df_section: pd.DataFrame) -> None:
+    if df_section.empty:
+        return
+    print(f"=== {title} ===")
+    print(df_section.rename(columns=SCOREBOARD_RENAME).to_string(index=False))
+    print()
 
 
 def _print_mcnemar_pair(
@@ -43,6 +71,11 @@ def _print_mcnemar_pair(
 
     base_df = pd.read_csv(base_path)
     cand_df = pd.read_csv(cand_path)
+    if "idx" in base_df.columns:
+        base_df = base_df.sort_values("idx").reset_index(drop=True)
+    if "idx" in cand_df.columns:
+        cand_df = cand_df.sort_values("idx").reset_index(drop=True)
+
     res = exact_mcnemar_test(
         baseline_correct=base_df["is_correct"].values,
         candidate_correct=cand_df["is_correct"].values,
@@ -54,8 +87,42 @@ def _print_mcnemar_pair(
     print(
         f"{dataset.upper():12s} | {b_name} vs {a_name}: "
         f"{res.b_wins:2d} wins vs {res.a_wins:2d} "
-        f"| Exact McNemar p = {res.p_value:.5f}"
+        f"| Exact McNemar p = {_format_p(res.p_value)}"
     )
+
+
+def _print_2048_subset_diagnostic(results_dir: Path, dataset: str) -> None:
+    raw_path = results_dir / f"{dataset}_raw_r1.csv"
+    stat_path = results_dir / f"{dataset}_static_entropy_0.3.csv"
+    dcm_path = results_dir / f"{dataset}_dcm_0.10_0.35.csv"
+    if not (raw_path.exists() and stat_path.exists() and dcm_path.exists()):
+        return
+
+    subset_df = summarize_completion_subsets(
+        [raw_path, stat_path, dcm_path],
+        reference_csv=raw_path,
+    )
+    subset_cols = [
+        "subset",
+        "method",
+        "n",
+        "accuracy_pct",
+        "avg_think_tokens",
+        "avg_total_tokens",
+        "finished_pct",
+        "mean_entropy",
+    ]
+    subset_display = subset_df[subset_cols].rename(
+        columns={"subset": "Subset", **SCOREBOARD_RENAME}
+    )
+    print(f"\n=== {dataset.upper()} NON-TRUNCATED VS. TRUNCATED SUBSET DIAGNOSTIC ===")
+    print(subset_display.to_string(index=False))
+
+    for subset_label, res in paired_subset_mcnemar(raw_path, dcm_path, reference_csv=raw_path):
+        print(
+            f"  {subset_label}: dcm_0.10_0.35 vs raw_r1 = "
+            f"{res.b_wins} wins vs {res.a_wins} losses (p = {_format_p(res.p_value)})"
+        )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -65,22 +132,18 @@ def main(argv: list[str] | None = None) -> None:
         print(f"No CSV files found in {args.results_dir}")
         return
 
-    print("=== VERIFIED CSV SCOREBOARD ===")
-    display_df = df_summary.rename(
-        columns={
-            "dataset": "Dataset",
-            "method": "Method",
-            "n": "N",
-            "accuracy_pct": "Accuracy (%)",
-            "avg_think_tokens": "Avg <think> Tokens",
-            "avg_total_tokens": "Avg Total Tokens",
-            "finished_pct": "Finished </think> (%)",
-            "mean_entropy": "Mean Entropy",
-        }
-    )
-    print(display_df.to_string(index=False))
+    phase3_df = df_summary[df_summary["dataset"].isin(["gsm8k50", "math50"])]
+    phase4b_df = df_summary[df_summary["dataset"] == "math100_2048"]
+    phase4a_df = df_summary[df_summary["dataset"] == "math500_2048"]
+    known = {"gsm8k50", "math50", "math100_2048", "math500_2048"}
+    other_df = df_summary[~df_summary["dataset"].isin(known)]
 
-    print("\n=== PAIRED EXACT MCNEMAR SIGNIFICANCE TESTS ===")
+    _print_scoreboard_section("PHASE 3 SCOREBOARD (1,024 TOKENS: GSM8K-50 & MATH-50)", phase3_df)
+    _print_scoreboard_section("PHASE 4B SCOREBOARD (2,048 TOKENS: MATH-100)", phase4b_df)
+    _print_scoreboard_section("PHASE 4A SCOREBOARD (2,048 TOKENS: FULL MATH-500, n=500)", phase4a_df)
+    _print_scoreboard_section("OTHER VERIFIED CSV RESULTS", other_df)
+
+    print("=== PAIRED EXACT MCNEMAR SIGNIFICANCE TESTS ===")
     for ds in ("gsm8k50", "math50"):
         raw_path = args.results_dir / f"{ds}_raw_r1.csv"
         base_method = "raw_r1" if raw_path.exists() else "logit_satiation_a2.5"
@@ -93,46 +156,16 @@ def main(argv: list[str] | None = None) -> None:
             label_cand="DCM",
         )
 
-    for base_m, cand_m in (
-        ("raw_r1", "dcm_0.10_0.35"),
-        ("raw_r1", "static_entropy_0.3"),
-        ("static_entropy_0.3", "dcm_0.10_0.35"),
-    ):
-        _print_mcnemar_pair(args.results_dir, "math100_2048", base_method=base_m, cand_method=cand_m)
+    for ds in ("math100_2048", "math500_2048"):
+        for base_m, cand_m in (
+            ("raw_r1", "dcm_0.10_0.35"),
+            ("raw_r1", "static_entropy_0.3"),
+            ("static_entropy_0.3", "dcm_0.10_0.35"),
+        ):
+            _print_mcnemar_pair(args.results_dir, ds, base_method=base_m, cand_method=cand_m)
 
-    raw_2048 = args.results_dir / "math100_2048_raw_r1.csv"
-    stat_2048 = args.results_dir / "math100_2048_static_entropy_0.3.csv"
-    dcm_2048 = args.results_dir / "math100_2048_dcm_0.10_0.35.csv"
-    if raw_2048.exists() and stat_2048.exists() and dcm_2048.exists():
-        subset_df = summarize_completion_subsets(
-            [raw_2048, stat_2048, dcm_2048],
-            reference_csv=raw_2048,
-        )
-        subset_display = subset_df[
-            [
-                "subset",
-                "method",
-                "n",
-                "accuracy_pct",
-                "avg_think_tokens",
-                "avg_total_tokens",
-                "finished_pct",
-                "mean_entropy",
-            ]
-        ].rename(
-            columns={
-                "subset": "Subset",
-                "method": "Method",
-                "n": "N",
-                "accuracy_pct": "Accuracy (%)",
-                "avg_think_tokens": "Avg <think> Tokens",
-                "avg_total_tokens": "Avg Total Tokens",
-                "finished_pct": "Finished </think> (%)",
-                "mean_entropy": "Mean Entropy",
-            }
-        )
-        print("\n=== MATH100_2048 SUBSET BREAKDOWN (BY raw_r1 COMPLETION) ===")
-        print(subset_display.to_string(index=False))
+    for ds in ("math100_2048", "math500_2048"):
+        _print_2048_subset_diagnostic(args.results_dir, ds)
 
 
 if __name__ == "__main__":

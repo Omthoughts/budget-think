@@ -15,7 +15,7 @@ THINK_END_ID: int = 151649
 def compute_shannon_entropy(scores: torch.Tensor) -> torch.Tensor:
     """Compute per-sequence Shannon entropy (in nats) from next-token logits in float32."""
     probs = torch.softmax(scores.float(), dim=-1)
-    return -(probs * torch.log(probs.clamp_min(1e-12))).sum(dim=-1)
+    return (-(probs * torch.log(probs.clamp_min(1e-12))).sum(dim=-1))
 
 
 class DiminishingCriterionProcessor(LogitsProcessor):

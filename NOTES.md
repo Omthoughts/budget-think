@@ -106,12 +106,45 @@ On the zero-truncation `n=60` subset, `dcm_0.10_0.35` hits `66.7%` accuracy in `
 
 ---
 
-## 6. Detailed Phase 4/5 Plans
+## 6. Phase 4A Full `MATH-500` Evaluation ($n=500$, `max_new_tokens=2048`)
 
-1. **Longer Token Budgets (`2048` / `4096`):**
-   - [x] **`MATH-100` at `max_new_tokens=2048` (Phase 4B):** Completed — quantified truncation vs. loop-induced drift above (`53.0%` DCM vs. `49.0%` Static Entropy vs. `39.0%` Raw R1).
-   - [ ] **`4096`-token budget sweep:** Extend extended-budget verification to `max_new_tokens=4096`.
-2. **Full-Scale Evaluation:** Expand to full **MATH-500** ($n = 500$) and **GSM8K** ($n = 1,319$) using `python scripts/run_eval.py --dataset math500` / `--dataset gsm8k`.
-3. **Model Scaling & Architecture Transfer:** Evaluate `DeepSeek-R1-Distill-Qwen-7B`, `DeepSeek-R1-Distill-Llama-8B`, and `Qwen3` reasoning models to test whether the same $(\tau_{\text{start}}=0.10, \tau_{\text{end}}=0.35)$ schedule transfers across parameter scales.
+Scaling from the `MATH-100` pilot to the full `MATH-500` benchmark ($n=500$, `max_new_tokens=2048`) confirms statistical significance at $p < 2 \times 10^{-5}$ and exposes two distinct mechanisms governing adaptive early exit:
+
+| Method | Accuracy (%) | Solved | Avg `<think>` Tokens | Avg Total Tokens | Finished `</think>` (%) | Mean Entropy |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `raw_r1` (Baseline) | `41.8%` | `209 / 500` | `1,629.4` | `1,774.0` | `50.4%` | `0.4306` |
+| `static_entropy_0.3` | `48.0%` | `240 / 500` | `48.1` | `1,373.5` | `100.0%` | `0.2850` |
+| **`dcm_0.10_0.35` (Ours)** | **`50.6%`** | **`253 / 500`** | **`111.1`** | **`1,242.2`** | **`100.0%`** | **`0.3394`** |
+
+### Paired Exact McNemar Tests (`MATH-500`, $n=500$)
+- `dcm_0.10_0.35` vs. `raw_r1`: `74` wins vs. `30` losses, `p = 1.89e-5` (`+8.8 pp` accuracy, `-93.2%` `<think>` tokens, `-30.0%` total tokens).
+- `static_entropy_0.3` vs. `raw_r1`: `68` wins vs. `37` losses, `p = 0.00322`.
+- `dcm_0.10_0.35` vs. `static_entropy_0.3`: `55` wins vs. `42` losses, `p = 0.2229` (`+2.6 pp` accuracy, `-9.6%` total tokens).
+
+### Subset Diagnostic (`raw_r1` Finished vs. Loop-Trapped)
+
+| Subset | Method | Accuracy (%) | Solved | Avg `<think>` Tokens | Avg Total Tokens | Finished `</think>` (%) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `raw_r1` Finished (`n=252`) | `raw_r1` | `82.5%` | `208 / 252` | `1,217.4` | `1,504.3` | `100.0%` |
+| `raw_r1` Finished (`n=252`) | `static_entropy_0.3` | `69.8%` | `176 / 252` | `48.9` | `1,097.8` | `100.0%` |
+| `raw_r1` Finished (`n=252`) | **`dcm_0.10_0.35` (Ours)** | **`71.8%`** | **`181 / 252`** | **`109.4`** | **`925.7`** | **`100.0%`** |
+| `raw_r1` Truncated (`n=248`) | `raw_r1` | `0.4%` | `1 / 248` | `2,048.0` | `2,048.0` | `0.0%` |
+| `raw_r1` Truncated (`n=248`) | `static_entropy_0.3` | `25.8%` | `64 / 248` | `47.2` | `1,653.6` | `100.0%` |
+| `raw_r1` Truncated (`n=248`) | **`dcm_0.10_0.35` (Ours)** | **`29.0%`** | **`72 / 248`** | **`112.8`** | **`1,563.8`** | **`100.0%`** |
+
+### Key Mechanistic Insights
+1. **The Premature-Exit Tax:** `static_entropy_0.3` exits `<think>` `63` tokens earlier than DCM (`48.1` vs. `111.1`) yet consumes `131.3` more total tokens (`1,373.5` vs. `1,242.2`) because premature termination shifts uncompleted derivation into verbose post-`</think>` generation.
+2. **The Honest Trade-Off:** On the `248` loop-trapped problems where `raw_r1` fails to close `</think>`, DCM rescues **`71` solved problems** (`71` wins vs. `0` losses). On the `252` problems where `raw_r1` finishes naturally, `raw_r1` achieves `82.5%` in `1,504.3` total tokens vs. DCM's `71.8%` in `925.7` total tokens (`3` wins vs. `30` losses, `-38.5%` total tokens).
+
+---
+
+## 7. Detailed Phase 4/5 Plans
+
+1. **Longer Token Budgets & Slower Horizon Ablation:**
+   - [x] **`MATH-100` at `max_new_tokens=2048` (Phase 4B):** Completed — quantified truncation vs. loop-induced drift (`53.0%` DCM vs. `49.0%` Static Entropy vs. `39.0%` Raw R1).
+   - [x] **Full `MATH-500` at `max_new_tokens=2048` (Phase 4A):** Completed — `50.6%` DCM (`p = 1.89e-5` vs. Raw R1) with `71` rescued loop-trapped problems.
+   - [ ] **Slower Horizon Ablation (`horizon = 1000`–`1500`):** Test slower linear relaxation of $\tau(t)$ to reduce the `30`-problem trade-off on naturally finishing chains while preserving loop rescues, alongside `4096`-token budget sweeps.
+2. **Full-Scale GSM8K Evaluation:** Expand to full **GSM8K** ($n = 1,319$) using `python scripts/run_eval.py --dataset gsm8k`.
+3. **7B / 8B Cross-Model Generalization:** Evaluate `DeepSeek-R1-Distill-Qwen-7B`, `DeepSeek-R1-Distill-Llama-8B`, and `Qwen3` reasoning models to test whether the $(\tau_{\text{start}}=0.10, \tau_{\text{end}}=0.35)$ schedule transfers across parameter scales and base architectures.
 4. **Non-Linear & Uncertainty-Adaptive Schedules:** Benchmark cosine decay, exponential relaxation, and entropy-slope-modulated $\tau(t)$ schedules.
 5. **Module 2 (`ASLI-Full`) — Attention-Head Lateral Inhibition:** Rather than scaling Layer-0 embeddings (erased by RMSNorm), identify specific attention heads associated with Default Mode Network (DMN)-like rumination vs. Task Positive Network (TPN)-like forward derivation and apply targeted head-level lateral inhibition inside attention outputs.

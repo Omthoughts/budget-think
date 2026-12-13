@@ -19,6 +19,7 @@ if TYPE_CHECKING:
         get_reflection_token_ids,
         get_think_bounds,
         load_model_and_tokenizer,
+        normalize_ans,
     )
     from .hooks import ASLIFastEmbeddingHook, ASLIStateTracker
     from .processors import (
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
     from .stats import (
         McNemarResult,
         exact_mcnemar_test,
+        paired_subset_mcnemar,
         summarize_completion_subsets,
         summarize_csv,
         summarize_results_dir,
@@ -53,6 +55,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "get_reflection_token_ids": (".evaluation", "get_reflection_token_ids"),
     "get_think_bounds": (".evaluation", "get_think_bounds"),
     "load_model_and_tokenizer": (".evaluation", "load_model_and_tokenizer"),
+    "normalize_ans": (".evaluation", "normalize_ans"),
     "ASLIFastEmbeddingHook": (".hooks", "ASLIFastEmbeddingHook"),
     "ASLIStateTracker": (".hooks", "ASLIStateTracker"),
     "THINK_END_ID": (".processors", "THINK_END_ID"),
@@ -64,6 +67,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "compute_shannon_entropy": (".processors", "compute_shannon_entropy"),
     "McNemarResult": (".stats", "McNemarResult"),
     "exact_mcnemar_test": (".stats", "exact_mcnemar_test"),
+    "paired_subset_mcnemar": (".stats", "paired_subset_mcnemar"),
     "summarize_completion_subsets": (".stats", "summarize_completion_subsets"),
     "summarize_csv": (".stats", "summarize_csv"),
     "summarize_results_dir": (".stats", "summarize_results_dir"),
@@ -95,6 +99,8 @@ __all__ = [
     "load_gsm8k",
     "load_math500",
     "load_model_and_tokenizer",
+    "normalize_ans",
+    "paired_subset_mcnemar",
     "summarize_completion_subsets",
     "summarize_csv",
     "summarize_results_dir",

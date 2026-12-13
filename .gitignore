@@ -26,6 +26,7 @@ huggingface/
 *.safetensors
 *.bin
 *.pt
+*.jsonl
 
 # Internal handoff spec (do not publish)
 ANTIGRAVITY_PROJECT_HANDOFF.md

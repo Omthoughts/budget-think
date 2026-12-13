@@ -97,9 +97,12 @@ def main(argv: list[str] | None = None) -> None:
         max_new_tokens=args.max_new_tokens,
     )
     think_col = "think_token_count" if "think_token_count" in df.columns else "think_length"
+    total_col = "total_token_count" if "total_token_count" in df.columns else "total_length"
     print(f"\n--- REPORT: {args.dataset} | {args.method} ---")
     print(f"Accuracy:           {df['is_correct'].mean() * 100:.1f}%")
     print(f"Avg <think> Tokens: {df[think_col].mean():.1f}")
+    if total_col in df.columns:
+        print(f"Avg Total Tokens:   {df[total_col].mean():.1f}")
     print(f"Finished </think>:  {df['finished_thinking'].mean() * 100:.1f}%")
     print(f"Mean Entropy:       {df['mean_think_entropy'].mean():.4f}")
 

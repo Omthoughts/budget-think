@@ -22,6 +22,29 @@
 
 ---
 
+## Phase 4A: Full `MATH-500` (`max_new_tokens=2048`, $n=500$)
+
+![MATH-500 Full Evaluation Scoreboard](assets/math500_2048_scoreboard.png)
+
+### 3-Way Scoreboard (`DeepSeek-R1-Distill-Qwen-1.5B`, `max_new_tokens=2048`, $n=500$)
+
+| Method | Accuracy (%) | Solved | Avg `<think>` Tokens | Avg Total Tokens | Finished `</think>` (%) | Mean Entropy |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `raw_r1` (Baseline) | 41.8% | 209 / 500 | 1,629.4 | 1,774.0 | 50.4% | 0.4306 |
+| `static_entropy_0.3` | 48.0% | 240 / 500 | 48.1 | 1,373.5 | 100.0% | 0.2850 |
+| **`dcm_0.10_0.35` (Ours)** | **50.6%** | **253 / 500** | **111.1** | **1,242.2** | **100.0%** | **0.3394** |
+
+- **Paired Exact McNemar (`dcm_0.10_0.35` vs. `raw_r1`):** `74` DCM wins vs. `30` Raw wins $\implies$ **$p = 1.89 \times 10^{-5}$** (`+8.8 pp` accuracy, `-93.2%` `<think>` tokens, `-30.0%` total tokens).
+- **Paired Exact McNemar (`static_entropy_0.3` vs. `raw_r1`):** `68` Static wins vs. `37` Raw wins $\implies p = 0.00322$.
+- **Paired Exact McNemar (`dcm_0.10_0.35` vs. `static_entropy_0.3`):** `55` DCM wins vs. `42` Static wins $\implies p = 0.2229$ (`+2.6 pp` accuracy with `-9.6%` fewer total tokens).
+
+### Mechanistic Takeaways
+
+1. **The Premature-Exit Tax:** Static Entropy exits `<think>` `63` tokens earlier than DCM (`48.1` vs. `111.1`) yet uses `131.3` more total tokens (`1,373.5` vs. `1,242.2`) because unfinished reasoning spills into the final answer.
+2. **The Honest Trade-Off:** On the `248` loop-trapped problems where `raw_r1` fails to close `</think>` (`0.4%` acc), DCM rescues **`71` solved problems** (`71` vs. `0`, `29.0%` acc in `1,563.8` total tokens). On the `252` naturally finishing cases, `raw_r1` scores `82.5%` (`1,504.3` total tokens) vs. DCM's `71.8%` (`925.7` total tokens; `3` vs. `30`), trading off `30` problems in exchange for `38.5%` fewer total tokens.
+
+---
+
 ## The 5-Act Research Story
 
 A core contribution of this repository is documenting the **complete hypothesis-driven progression**, including two negative results that ruled out dead ends and directly isolated the winning mechanism.
@@ -112,7 +135,7 @@ $$\tau(t) = \tau_{\text{start}} + (\tau_{\text{end}} - \tau_{\text{start}}) \cdo
 
 > *Phase 0 Sanity Check (`gsm8k_sanity5 | raw_r1`, $n=5$): `60.0%` accuracy, `731.6` avg `<think>` tokens, `80.0%` finished, `0.5414` mean entropy.*
 >
-> *Note: [`results/`](results) archives the 6 Step-1 CSVs (`dcm_0.10_0.35`, `dcm_0.15_0.45`, and `logit_satiation_a2.5` on both GSM8K-50 and MATH-50) plus the 3 Phase 4B `MATH-100` (`max_new_tokens=2048`) CSVs (`raw_r1`, `static_entropy_0.3`, and `dcm_0.10_0.35`). [`scripts/compute_stats.py`](scripts/compute_stats.py) uses `logit_satiation_a2.5.csv`—which produced bit-for-bit identical trajectories and scores to `raw_r1`—for 1024-token paired McNemar verification, and `math100_2048_raw_r1.csv` for Phase 4B verification.*
+> *Note: [`results/`](results) archives the 6 Phase 3 CSVs (`dcm_0.10_0.35`, `dcm_0.15_0.45`, and `logit_satiation_a2.5` on both GSM8K-50 and MATH-50), the 3 Phase 4B `MATH-100` (`max_new_tokens=2048`) CSVs, and the 3 Phase 4A `MATH-500` (`max_new_tokens=2048`, $n=500$) CSVs (`raw_r1`, `static_entropy_0.3`, and `dcm_0.10_0.35`). [`scripts/compute_stats.py`](scripts/compute_stats.py) uses `logit_satiation_a2.5.csv`—which produced bit-for-bit identical trajectories and scores to `raw_r1`—for 1024-token paired McNemar verification, and `math100_2048_raw_r1.csv` / `math500_2048_raw_r1.csv` for 2048-token verification and subset diagnostics.*
 
 ---
 
@@ -132,9 +155,10 @@ pip install -e ".[dev]"
 # 1. Recompute verified scoreboards and exact paired McNemar p-values from results/*.csv
 python scripts/compute_stats.py
 
-# 2. Run DCM evaluation on GSM8K-50 or MATH-50 (requires GPU for 1.5B inference)
+# 2. Run DCM evaluation on GSM8K-50, MATH-50, or full MATH-500 (requires GPU for 1.5B inference)
 python scripts/run_eval.py --dataset gsm8k50 --method dcm_0.10_0.35 --batch-size 4 --max-new-tokens 1024
 python scripts/run_eval.py --dataset math50 --method dcm_0.10_0.35 --batch-size 4 --max-new-tokens 1024
+python scripts/run_eval.py --dataset math500 --method dcm_0.10_0.35 --batch-size 4 --max-new-tokens 2048
 
 # 3. Regenerate the Pareto frontier figure cleanly
 python scripts/plot_pareto.py --output assets/pareto_frontier.png
@@ -193,6 +217,7 @@ budget-think/
 ├── pyproject.toml
 ├── requirements.txt
 ├── assets/
+│   ├── math500_2048_scoreboard.png
 │   └── pareto_frontier.png
 ├── notebooks/
 │   └── asli_dcm_experiments.ipynb
@@ -205,7 +230,10 @@ budget-think/
 │   ├── math50_logit_satiation_a2.5.csv
 │   ├── math100_2048_dcm_0.10_0.35.csv
 │   ├── math100_2048_raw_r1.csv
-│   └── math100_2048_static_entropy_0.3.csv
+│   ├── math100_2048_static_entropy_0.3.csv
+│   ├── math500_2048_dcm_0.10_0.35.csv
+│   ├── math500_2048_raw_r1.csv
+│   └── math500_2048_static_entropy_0.3.csv
 ├── scripts/
 │   ├── compute_stats.py
 │   ├── plot_pareto.py
@@ -228,8 +256,9 @@ budget-think/
 ## Phase 4/5 Roadmap
 
 - [x] **Extended Token Budget (`2048` on `MATH-100`, Phase 4B):** Completed — `dcm_0.10_0.35` reaches `53.0%` acc (`19` vs `5` McNemar wins over `raw_r1`, `p = 0.00661`), beating both `raw_r1` (`39.0%`) and `static_entropy_0.3` (`49.0%`) while using `152.8` fewer total tokens than `static_entropy_0.3` (`1,209.0` vs `1,361.8`).
-- [ ] **Scale Benchmarks:** Run full **MATH-500** ($n = 500$) and **GSM8K-200 / full 1,319** test sets, plus `4096`-token budget sweeps.
-- [ ] **Cross-Model Generalization:** Benchmark `DeepSeek-R1-Distill-Qwen-7B`, `DeepSeek-R1-Distill-Llama-8B`, and `Qwen3` reasoning models.
+- [x] **Full `MATH-500` (`max_new_tokens=2048`, $n=500$, Phase 4A):** Completed — `dcm_0.10_0.35` reaches `50.6%` acc (`74` vs `30` McNemar wins over `raw_r1`, `p = 1.89e-5`), cutting `<think>` tokens by `93.2%` (`111.1` vs `1,629.4`) and total tokens by `30.0%` (`1,242.2` vs `1,774.0`) vs. `raw_r1` (`41.8%`), and `-9.6%` fewer total tokens than `static_entropy_0.3` (`1,373.5`, `48.0%`).
+- [ ] **Slower Horizon Ablation & Full GSM8K:** Test slower DCM relaxation horizons (`horizon=1000`–`1500`) to preserve accuracy on naturally finishing chains, plus full **GSM8K** ($n = 1,319$) and `4096`-token budget sweeps.
+- [ ] **Cross-Model Generalization (7B / 8B Transfer):** Benchmark `DeepSeek-R1-Distill-Qwen-7B`, `DeepSeek-R1-Distill-Llama-8B`, and `Qwen3` reasoning models.
 - [ ] **Non-Linear Schedules:** Compare linear $\tau(t)$ against cosine, exponential, and uncertainty-adaptive schedules.
 - [ ] **Module 2 (`ASLI-Full`):** Investigate Default Mode Network (DMN) vs. Task Positive Network (TPN) **lateral attention-head inhibition**—mechanistically targeting rumination heads inside transformer attention layers rather than scalar embedding norms.
 

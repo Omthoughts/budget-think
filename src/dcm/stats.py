@@ -106,12 +106,20 @@ def summarize_results_dir(results_dir: str | Path = "results") -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _load_aligned_csv(csv_path: str | Path) -> pd.DataFrame:
+    """Load an evaluation CSV sorted by ``idx`` when present."""
+    df = pd.read_csv(csv_path)
+    if "idx" in df.columns:
+        df = df.sort_values("idx").reset_index(drop=True)
+    return df
+
+
 def summarize_completion_subsets(
     csv_paths: Sequence[str | Path],
     reference_csv: str | Path,
 ) -> pd.DataFrame:
     """Break down each method by whether ``reference_csv`` finished ``</think>`` or truncated."""
-    ref_df = pd.read_csv(reference_csv)
+    ref_df = _load_aligned_csv(reference_csv)
     finished_mask = ref_df["finished_thinking"].astype(int) == 1
     subsets = [
         (f"raw_r1_finished (n={int(finished_mask.sum())})", finished_mask),
@@ -120,7 +128,7 @@ def summarize_completion_subsets(
     rows: list[dict[str, object]] = []
     for subset_label, mask in subsets:
         for path in csv_paths:
-            df = pd.read_csv(path)
+            df = _load_aligned_csv(path)
             sub_df = df.loc[mask.values]
             if sub_df.empty:
                 continue
@@ -128,3 +136,35 @@ def summarize_completion_subsets(
             summary["subset"] = subset_label
             rows.append(summary)
     return pd.DataFrame(rows)
+
+
+def paired_subset_mcnemar(
+    baseline_csv: str | Path,
+    candidate_csv: str | Path,
+    reference_csv: str | Path | None = None,
+) -> list[tuple[str, McNemarResult]]:
+    """Run paired exact McNemar tests separately on finished and truncated ``reference_csv`` subsets."""
+    ref_df = _load_aligned_csv(reference_csv or baseline_csv)
+    base_df = _load_aligned_csv(baseline_csv)
+    cand_df = _load_aligned_csv(candidate_csv)
+
+    base_method = str(base_df["method"].iloc[0])
+    cand_method = str(cand_df["method"].iloc[0])
+    finished_mask = ref_df["finished_thinking"].astype(int) == 1
+    subsets = [
+        (f"raw_r1_finished (n={int(finished_mask.sum())})", finished_mask),
+        (f"raw_r1_truncated (n={int((~finished_mask).sum())})", ~finished_mask),
+    ]
+
+    results: list[tuple[str, McNemarResult]] = []
+    for subset_label, mask in subsets:
+        if int(mask.sum()) == 0:
+            continue
+        res = exact_mcnemar_test(
+            baseline_correct=base_df.loc[mask.values, "is_correct"].values,
+            candidate_correct=cand_df.loc[mask.values, "is_correct"].values,
+            method_a=base_method,
+            method_b=cand_method,
+        )
+        results.append((subset_label, res))
+    return results

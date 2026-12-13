@@ -14,8 +14,14 @@ from dcm.evaluation import (
     clean_gsm8k_gt,
     extract_boxed,
     get_think_bounds,
+    normalize_ans,
 )
-from dcm.stats import exact_mcnemar_test, summarize_completion_subsets, summarize_csv
+from dcm.stats import (
+    exact_mcnemar_test,
+    paired_subset_mcnemar,
+    summarize_completion_subsets,
+    summarize_csv,
+)
 
 
 def test_extract_boxed_nested_braces_and_fallback() -> None:
@@ -32,6 +38,23 @@ def test_clean_gsm8k_gt_and_answers_match() -> None:
     assert answers_match("$1,250.00", "1250")
     assert answers_match("20.00", "20")
     assert not answers_match("19", "20")
+
+
+def test_normalize_ans_and_whitespace_boxed_grading() -> None:
+    assert normalize_ans(r"  \left( 3, \frac{\pi}{2} \right) ") == r"\left(3,\frac{\pi}{2}\right)"
+    assert normalize_ans(" 2k + 2 ") == "2k+2"
+
+    pred_tuple = extract_boxed(r"Therefore, \boxed{\left(3, \frac{\pi}{2}\right)}.")
+    assert answers_match(pred_tuple, r"\left( 3, \frac{\pi}{2} \right)")
+
+    pred_expr = extract_boxed(r"Thus \boxed{6r^2 - 4r - 24}")
+    assert answers_match(pred_expr, "6r^2-4r-24")
+
+    pred_radical = extract_boxed(r"Distance is \boxed{3\sqrt{5}}")
+    assert answers_match(pred_radical, r"3 \sqrt{5}")
+
+    pred_interval = extract_boxed(r"\boxed{(2, 12) \cup (12, 102)}")
+    assert answers_match(pred_interval, r"(2,12) \cup (12,102)")
 
 
 def test_get_think_bounds() -> None:
@@ -114,3 +137,61 @@ def test_phase4b_math100_2048_integrity_and_stats() -> None:
     assert (finished.loc["dcm_0.10_0.35", "accuracy_pct"], finished.loc["dcm_0.10_0.35", "avg_total_tokens"]) == (66.7, 888.3)
     assert (finished.loc["static_entropy_0.3", "accuracy_pct"], finished.loc["static_entropy_0.3", "avg_total_tokens"]) == (63.3, 1082.9)
     assert (finished.loc["raw_r1", "accuracy_pct"], finished.loc["raw_r1", "avg_total_tokens"]) == (56.7, 1542.0)
+
+
+def test_phase4a_math500_2048_integrity_and_stats() -> None:
+    results_dir = Path(__file__).resolve().parents[1] / "results"
+    raw_path = results_dir / "math500_2048_raw_r1.csv"
+    stat_path = results_dir / "math500_2048_static_entropy_0.3.csv"
+    dcm_path = results_dir / "math500_2048_dcm_0.10_0.35.csv"
+
+    dfs = [pd.read_csv(p) for p in (raw_path, stat_path, dcm_path)]
+    for df in dfs:
+        assert len(df) == 500
+        assert df["idx"].nunique() == 500
+        assert list(df["idx"]) == list(range(500))
+    assert list(dfs[0]["ground_truth"]) == list(dfs[1]["ground_truth"]) == list(dfs[2]["ground_truth"])
+
+    raw_sum = summarize_csv(raw_path)
+    stat_sum = summarize_csv(stat_path)
+    dcm_sum = summarize_csv(dcm_path)
+    assert (
+        raw_sum["accuracy_pct"],
+        raw_sum["avg_think_tokens"],
+        raw_sum["avg_total_tokens"],
+        raw_sum["finished_pct"],
+    ) == (41.8, 1629.4, 1774.0, 50.4)
+    assert (
+        stat_sum["accuracy_pct"],
+        stat_sum["avg_think_tokens"],
+        stat_sum["avg_total_tokens"],
+        stat_sum["finished_pct"],
+    ) == (48.0, 48.1, 1373.5, 100.0)
+    assert (
+        dcm_sum["accuracy_pct"],
+        dcm_sum["avg_think_tokens"],
+        dcm_sum["avg_total_tokens"],
+        dcm_sum["finished_pct"],
+    ) == (50.6, 111.1, 1242.2, 100.0)
+
+    res_dcm_raw = exact_mcnemar_test(dfs[0]["is_correct"].values, dfs[2]["is_correct"].values)
+    assert (res_dcm_raw.b_wins, res_dcm_raw.a_wins) == (74, 30)
+    assert res_dcm_raw.p_value == pytest.approx(1.89408e-5, rel=1e-4)
+
+    res_stat_raw = exact_mcnemar_test(dfs[0]["is_correct"].values, dfs[1]["is_correct"].values)
+    assert (res_stat_raw.b_wins, res_stat_raw.a_wins) == (68, 37)
+    assert f"{res_stat_raw.p_value:.5f}" == "0.00322"
+
+    res_dcm_stat = exact_mcnemar_test(dfs[1]["is_correct"].values, dfs[2]["is_correct"].values)
+    assert (res_dcm_stat.b_wins, res_dcm_stat.a_wins) == (55, 42)
+    assert f"{res_dcm_stat.p_value:.4f}" == "0.2229"
+
+    subsets = summarize_completion_subsets([raw_path, stat_path, dcm_path], reference_csv=raw_path)
+    finished = subsets[subsets["subset"] == "raw_r1_finished (n=252)"].set_index("method")
+    assert (finished.loc["raw_r1", "accuracy_pct"], finished.loc["raw_r1", "avg_total_tokens"]) == (82.5, 1504.3)
+    assert (finished.loc["static_entropy_0.3", "accuracy_pct"], finished.loc["static_entropy_0.3", "avg_total_tokens"]) == (69.8, 1097.8)
+    assert (finished.loc["dcm_0.10_0.35", "accuracy_pct"], finished.loc["dcm_0.10_0.35", "avg_total_tokens"]) == (71.8, 925.7)
+
+    paired_sub = dict(paired_subset_mcnemar(raw_path, dcm_path, reference_csv=raw_path))
+    assert (paired_sub["raw_r1_finished (n=252)"].b_wins, paired_sub["raw_r1_finished (n=252)"].a_wins) == (3, 30)
+    assert (paired_sub["raw_r1_truncated (n=248)"].b_wins, paired_sub["raw_r1_truncated (n=248)"].a_wins) == (71, 0)

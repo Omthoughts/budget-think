@@ -93,10 +93,15 @@ def extract_boxed(text: str) -> str:
     return nums[-1].strip() if nums else ""
 
 
+def normalize_ans(ans: str) -> str:
+    """Strip internal and surrounding whitespace for consistent ``\\boxed{}`` comparisons."""
+    return re.sub(r"\s+", "", str(ans))
+
+
 def answers_match(pred: str, gt: str) -> bool:
     """Compare normalized predicted and ground-truth answers (exact or float ``< 1e-4``)."""
-    p_clean = pred.replace(",", "").replace("$", "").strip()
-    g_clean = str(gt).replace(",", "").replace("$", "").strip()
+    p_clean = normalize_ans(pred).replace(",", "").replace("$", "")
+    g_clean = normalize_ans(gt).replace(",", "").replace("$", "")
     if p_clean == g_clean:
         return True
     try:
@@ -363,7 +368,7 @@ def load_model_and_tokenizer(
     dtype = torch.float16 if device.startswith("cuda") else torch.float32
     model = AutoModelForCausalLM.from_pretrained(
         model_id,
-        torch_dtype=dtype,
+        dtype=dtype,
         device_map="auto" if device.startswith("cuda") else None,
     )
     if not device.startswith("cuda"):
