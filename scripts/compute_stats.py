@@ -85,7 +85,7 @@ def _print_mcnemar_pair(
     a_name = label_base or base_method
     b_name = label_cand or cand_method
     print(
-        f"{dataset.upper():12s} | {b_name} vs {a_name}: "
+        f"{dataset.upper():19s} | {b_name} vs {a_name}: "
         f"{res.b_wins:2d} wins vs {res.a_wins:2d} "
         f"| Exact McNemar p = {_format_p(res.p_value)}"
     )
@@ -95,11 +95,12 @@ def _print_2048_subset_diagnostic(results_dir: Path, dataset: str) -> None:
     raw_path = results_dir / f"{dataset}_raw_r1.csv"
     stat_path = results_dir / f"{dataset}_static_entropy_0.3.csv"
     dcm_path = results_dir / f"{dataset}_dcm_0.10_0.35.csv"
-    if not (raw_path.exists() and stat_path.exists() and dcm_path.exists()):
+    if not (raw_path.exists() and dcm_path.exists()):
         return
 
+    csv_paths = [p for p in (raw_path, stat_path, dcm_path) if p.exists()]
     subset_df = summarize_completion_subsets(
-        [raw_path, stat_path, dcm_path],
+        csv_paths,
         reference_csv=raw_path,
     )
     subset_cols = [
@@ -135,12 +136,16 @@ def main(argv: list[str] | None = None) -> None:
     phase3_df = df_summary[df_summary["dataset"].isin(["gsm8k50", "math50"])]
     phase4b_df = df_summary[df_summary["dataset"] == "math100_2048"]
     phase4a_df = df_summary[df_summary["dataset"] == "math500_2048"]
-    known = {"gsm8k50", "math50", "math100_2048", "math500_2048"}
+    phase5_df = df_summary[df_summary["dataset"] == "qwen7b_math100_2048"]
+    known = {"gsm8k50", "math50", "math100_2048", "math500_2048", "qwen7b_math100_2048"}
     other_df = df_summary[~df_summary["dataset"].isin(known)]
 
     _print_scoreboard_section("PHASE 3 SCOREBOARD (1,024 TOKENS: GSM8K-50 & MATH-50)", phase3_df)
     _print_scoreboard_section("PHASE 4B SCOREBOARD (2,048 TOKENS: MATH-100)", phase4b_df)
     _print_scoreboard_section("PHASE 4A SCOREBOARD (2,048 TOKENS: FULL MATH-500, n=500)", phase4a_df)
+    _print_scoreboard_section(
+        "PHASE 5 SCOREBOARD (7B CROSS-SCALE, 2,048 TOKENS: MATH-100, n=100)", phase5_df
+    )
     _print_scoreboard_section("OTHER VERIFIED CSV RESULTS", other_df)
 
     print("=== PAIRED EXACT MCNEMAR SIGNIFICANCE TESTS ===")
@@ -156,7 +161,7 @@ def main(argv: list[str] | None = None) -> None:
             label_cand="DCM",
         )
 
-    for ds in ("math100_2048", "math500_2048"):
+    for ds in ("math100_2048", "math500_2048", "qwen7b_math100_2048"):
         for base_m, cand_m in (
             ("raw_r1", "dcm_0.10_0.35"),
             ("raw_r1", "static_entropy_0.3"),
@@ -164,7 +169,7 @@ def main(argv: list[str] | None = None) -> None:
         ):
             _print_mcnemar_pair(args.results_dir, ds, base_method=base_m, cand_method=cand_m)
 
-    for ds in ("math100_2048", "math500_2048"):
+    for ds in ("math100_2048", "math500_2048", "qwen7b_math100_2048"):
         _print_2048_subset_diagnostic(args.results_dir, ds)
 
 

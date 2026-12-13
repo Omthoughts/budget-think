@@ -22,6 +22,25 @@
 
 ---
 
+## Phase 5: Cross-Scale Generalization (`DeepSeek-R1-Distill-Qwen-7B`, `MATH-100`, `max_new_tokens=2048`)
+
+![DCM Cross-Scale Generalization](assets/qwen7b_scaling_comparison.png)
+
+### Zero-Retuning 7B Scoreboard (`DeepSeek-R1-Distill-Qwen-7B`, `MATH-100`, `max_new_tokens=2048`, $n=100$)
+
+Transferred **directly from 1.5B with zero hyperparameter retuning** ($\tau_{\text{start}}=0.10 \to \tau_{\text{end}}=0.35$, `horizon=500`, `window=8`, `streak=5`, `min_think=48`):
+
+| Method | Accuracy (%) | Solved | Avg `<think>` Tokens | Avg Total Tokens | Finished `</think>` (%) | Hit `2,048` Cap (%) | Mean Entropy |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `raw_r1` (7B Baseline) | 47.0% | 47 / 100 | 1,566.8 | 1,710.3 | 59.0% | 54.0% | 0.3703 |
+| **`dcm_0.10_0.35` (7B Ours)** | **61.0%** | **61 / 100** | **94.1** | **1,031.5** | **100.0%** | **21.0%** | **0.2961** |
+| **Delta vs. 7B Raw R1** | **+14.0 pp** | **+14** | **−94.0% (16.6×)** | **−39.7%** | **+41.0 pp** | **−33.0 pp** | — |
+
+- **Paired Exact McNemar (`7B dcm_0.10_0.35` vs. `7B raw_r1`):** `18` DCM wins vs. `4` Raw wins $\implies$ **$p = 0.00434$** ($p < 0.005$), with zero hyperparameter retuning.
+- **Key Scaling Insight:** DCM transfers **even cleaner at 7B than at 1.5B**—outperforming `7B raw_r1` across **all 5/5 MATH difficulty levels** (`+8.0` to `+21.1 pp`), rescuing **`16/41` (`39.0%` vs. `0.0%`)** loop-trapped problems (`raw_r1` `finished=0`), and staying nearly tied (**`76.3%`** vs. **`79.7%`**, `2` wins vs. `4` losses) on the `59` naturally finishing problems (`raw_r1` `finished=1`) while cutting total tokens by **`42.7%`** (`1,475.6` $\to$ `845.3`).
+
+---
+
 ## Phase 4A: Full `MATH-500` (`max_new_tokens=2048`, $n=500$)
 
 ![MATH-500 Full Evaluation Scoreboard](assets/math500_2048_scoreboard.png)
@@ -135,7 +154,7 @@ $$\tau(t) = \tau_{\text{start}} + (\tau_{\text{end}} - \tau_{\text{start}}) \cdo
 
 > *Phase 0 Sanity Check (`gsm8k_sanity5 | raw_r1`, $n=5$): `60.0%` accuracy, `731.6` avg `<think>` tokens, `80.0%` finished, `0.5414` mean entropy.*
 >
-> *Note: [`results/`](results) archives the 6 Phase 3 CSVs (`dcm_0.10_0.35`, `dcm_0.15_0.45`, and `logit_satiation_a2.5` on both GSM8K-50 and MATH-50), the 3 Phase 4B `MATH-100` (`max_new_tokens=2048`) CSVs, and the 3 Phase 4A `MATH-500` (`max_new_tokens=2048`, $n=500$) CSVs (`raw_r1`, `static_entropy_0.3`, and `dcm_0.10_0.35`). [`scripts/compute_stats.py`](scripts/compute_stats.py) uses `logit_satiation_a2.5.csv`—which produced bit-for-bit identical trajectories and scores to `raw_r1`—for 1024-token paired McNemar verification, and `math100_2048_raw_r1.csv` / `math500_2048_raw_r1.csv` for 2048-token verification and subset diagnostics.*
+> *Note: [`results/`](results) archives the 6 Phase 3 CSVs (`dcm_0.10_0.35`, `dcm_0.15_0.45`, and `logit_satiation_a2.5` on both GSM8K-50 and MATH-50), the 3 Phase 4B `MATH-100` (`max_new_tokens=2048`) CSVs, the 3 Phase 4A `MATH-500` (`max_new_tokens=2048`, $n=500$) CSVs (`raw_r1`, `static_entropy_0.3`, and `dcm_0.10_0.35`), and the 2 Phase 5 7B cross-scale `MATH-100` (`max_new_tokens=2048`, $n=100$) CSVs (`qwen7b_math100_2048_raw_r1.csv` and `qwen7b_math100_2048_dcm_0.10_0.35.csv`). [`scripts/compute_stats.py`](scripts/compute_stats.py) uses `logit_satiation_a2.5.csv`—which produced bit-for-bit identical trajectories and scores to `raw_r1`—for 1024-token paired McNemar verification, and `math100_2048_raw_r1.csv`, `math500_2048_raw_r1.csv`, and `qwen7b_math100_2048_raw_r1.csv` for 2048-token verification and subset diagnostics.*
 
 ---
 
@@ -218,7 +237,8 @@ budget-think/
 ├── requirements.txt
 ├── assets/
 │   ├── math500_2048_scoreboard.png
-│   └── pareto_frontier.png
+│   ├── pareto_frontier.png
+│   └── qwen7b_scaling_comparison.png
 ├── notebooks/
 │   └── asli_dcm_experiments.ipynb
 ├── results/
@@ -233,7 +253,9 @@ budget-think/
 │   ├── math100_2048_static_entropy_0.3.csv
 │   ├── math500_2048_dcm_0.10_0.35.csv
 │   ├── math500_2048_raw_r1.csv
-│   └── math500_2048_static_entropy_0.3.csv
+│   ├── math500_2048_static_entropy_0.3.csv
+│   ├── qwen7b_math100_2048_dcm_0.10_0.35.csv
+│   └── qwen7b_math100_2048_raw_r1.csv
 ├── scripts/
 │   ├── compute_stats.py
 │   ├── plot_pareto.py
@@ -258,7 +280,7 @@ budget-think/
 - [x] **Extended Token Budget (`2048` on `MATH-100`, Phase 4B):** Completed — `dcm_0.10_0.35` reaches `53.0%` acc (`19` vs `5` McNemar wins over `raw_r1`, `p = 0.00661`), beating both `raw_r1` (`39.0%`) and `static_entropy_0.3` (`49.0%`) while using `152.8` fewer total tokens than `static_entropy_0.3` (`1,209.0` vs `1,361.8`).
 - [x] **Full `MATH-500` (`max_new_tokens=2048`, $n=500$, Phase 4A):** Completed — `dcm_0.10_0.35` reaches `50.6%` acc (`74` vs `30` McNemar wins over `raw_r1`, `p = 1.89e-5`), cutting `<think>` tokens by `93.2%` (`111.1` vs `1,629.4`) and total tokens by `30.0%` (`1,242.2` vs `1,774.0`) vs. `raw_r1` (`41.8%`), and `-9.6%` fewer total tokens than `static_entropy_0.3` (`1,373.5`, `48.0%`).
 - [ ] **Slower Horizon Ablation & Full GSM8K:** Test slower DCM relaxation horizons (`horizon=1000`–`1500`) to preserve accuracy on naturally finishing chains, plus full **GSM8K** ($n = 1,319$) and `4096`-token budget sweeps.
-- [ ] **Cross-Model Generalization (7B / 8B Transfer):** Benchmark `DeepSeek-R1-Distill-Qwen-7B`, `DeepSeek-R1-Distill-Llama-8B`, and `Qwen3` reasoning models.
+- [x] **Cross-Model Generalization (7B Transfer, Phase 5):** Completed on `DeepSeek-R1-Distill-Qwen-7B` (`MATH-100`, `max_new_tokens=2048`, zero retuning) — `61.0%` vs `47.0%` (`+14.0 pp`, `p = 0.00434`, `-94.0%` `<think>` tokens, `-39.7%` total tokens). Remaining targets: `DeepSeek-R1-Distill-Llama-8B` and `Qwen3` reasoning models.
 - [ ] **Non-Linear Schedules:** Compare linear $\tau(t)$ against cosine, exponential, and uncertainty-adaptive schedules.
 - [ ] **Module 2 (`ASLI-Full`):** Investigate Default Mode Network (DMN) vs. Task Positive Network (TPN) **lateral attention-head inhibition**—mechanistically targeting rumination heads inside transformer attention layers rather than scalar embedding norms.
 

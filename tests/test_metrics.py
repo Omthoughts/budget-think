@@ -195,3 +195,51 @@ def test_phase4a_math500_2048_integrity_and_stats() -> None:
     paired_sub = dict(paired_subset_mcnemar(raw_path, dcm_path, reference_csv=raw_path))
     assert (paired_sub["raw_r1_finished (n=252)"].b_wins, paired_sub["raw_r1_finished (n=252)"].a_wins) == (3, 30)
     assert (paired_sub["raw_r1_truncated (n=248)"].b_wins, paired_sub["raw_r1_truncated (n=248)"].a_wins) == (71, 0)
+
+
+def test_phase5_qwen7b_math100_2048_integrity_and_stats() -> None:
+    results_dir = Path(__file__).resolve().parents[1] / "results"
+    raw_path = results_dir / "qwen7b_math100_2048_raw_r1.csv"
+    dcm_path = results_dir / "qwen7b_math100_2048_dcm_0.10_0.35.csv"
+
+    raw_df = pd.read_csv(raw_path)
+    dcm_df = pd.read_csv(dcm_path)
+    for df in (raw_df, dcm_df):
+        assert len(df) == 100
+        assert df["idx"].nunique() == 100
+        assert list(df["idx"]) == list(range(100))
+    assert list(raw_df["ground_truth"]) == list(dcm_df["ground_truth"])
+
+    raw_sum = summarize_csv(raw_path)
+    dcm_sum = summarize_csv(dcm_path)
+    assert (
+        raw_sum["accuracy_pct"],
+        raw_sum["avg_think_tokens"],
+        raw_sum["avg_total_tokens"],
+        raw_sum["finished_pct"],
+        raw_sum["mean_entropy"],
+    ) == (47.0, 1566.8, 1710.3, 59.0, 0.3703)
+    assert (
+        dcm_sum["accuracy_pct"],
+        dcm_sum["avg_think_tokens"],
+        dcm_sum["avg_total_tokens"],
+        dcm_sum["finished_pct"],
+        dcm_sum["mean_entropy"],
+    ) == (61.0, 94.1, 1031.5, 100.0, 0.2961)
+    assert (raw_df["total_token_count"] >= 2048).mean() * 100 == pytest.approx(54.0)
+    assert (dcm_df["total_token_count"] >= 2048).mean() * 100 == pytest.approx(21.0)
+
+    res = exact_mcnemar_test(raw_df["is_correct"].values, dcm_df["is_correct"].values)
+    assert (res.b_wins, res.a_wins) == (18, 4)
+    assert f"{res.p_value:.5f}" == "0.00434"
+
+    subsets = summarize_completion_subsets([raw_path, dcm_path], reference_csv=raw_path)
+    finished = subsets[subsets["subset"] == "raw_r1_finished (n=59)"].set_index("method")
+    truncated = subsets[subsets["subset"] == "raw_r1_truncated (n=41)"].set_index("method")
+    assert (finished.loc["raw_r1", "accuracy_pct"], finished.loc["raw_r1", "avg_total_tokens"]) == (79.7, 1475.6)
+    assert (finished.loc["dcm_0.10_0.35", "accuracy_pct"], finished.loc["dcm_0.10_0.35", "avg_total_tokens"]) == (76.3, 845.3)
+    assert (truncated.loc["raw_r1", "accuracy_pct"], truncated.loc["dcm_0.10_0.35", "accuracy_pct"]) == (0.0, 39.0)
+
+    paired_sub = dict(paired_subset_mcnemar(raw_path, dcm_path, reference_csv=raw_path))
+    assert (paired_sub["raw_r1_finished (n=59)"].b_wins, paired_sub["raw_r1_finished (n=59)"].a_wins) == (2, 4)
+    assert (paired_sub["raw_r1_truncated (n=41)"].b_wins, paired_sub["raw_r1_truncated (n=41)"].a_wins) == (16, 0)

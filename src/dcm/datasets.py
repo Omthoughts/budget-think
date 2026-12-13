@@ -83,7 +83,7 @@ def load_benchmark(
     cache_dir: str | Path | None = None,
     local_files_only: bool = False,
 ) -> list[dict[str, Any]]:
-    """Load a named benchmark subset (``gsm8k50``, ``gsm8k``, ``math50``, ``math500``)."""
+    """Load a named benchmark subset (``gsm8k50``, ``gsm8k``, ``math50``, ``math100``, ``math500``)."""
     key = dataset_name.lower().strip()
     if key == "gsm8k50":
         return load_gsm8k(limit=50, cache_dir=cache_dir, local_files_only=local_files_only)
@@ -91,8 +91,10 @@ def load_benchmark(
         return load_gsm8k(limit=None, cache_dir=cache_dir, local_files_only=local_files_only)
     if key == "math50":
         return load_math500(limit=50, cache_dir=cache_dir, local_files_only=local_files_only)
+    if key == "math100":
+        return load_math500(limit=100, cache_dir=cache_dir, local_files_only=local_files_only)
     if key == "math500":
         return load_math500(limit=None, cache_dir=cache_dir, local_files_only=local_files_only)
     raise ValueError(
-        f"Unknown dataset '{dataset_name}'. Expected one of: gsm8k50, gsm8k, math50, math500."
+        f"Unknown dataset '{dataset_name}'. Expected one of: gsm8k50, gsm8k, math50, math100, math500."
     )

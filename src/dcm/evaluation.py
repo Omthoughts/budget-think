@@ -260,7 +260,12 @@ def evaluate_dataset(
         start_row = len(existing)
 
     if device is None:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
+        try:
+            first_device: torch.device | str = next(model.parameters()).device
+        except StopIteration:
+            first_device = "cuda" if torch.cuda.is_available() else "cpu"
+    else:
+        first_device = device
 
     think_start_ids = tokenizer.encode(THINK_START_TOKEN, add_special_tokens=False)
     think_end_ids = tokenizer.encode(THINK_END_TOKEN, add_special_tokens=False)
@@ -285,7 +290,7 @@ def evaluate_dataset(
         prompts = [build_prompt(q, tokenizer) for q in questions]
         has_think_flags = [THINK_START_TOKEN in p for p in prompts]
 
-        inputs = tokenizer(prompts, return_tensors="pt", padding=True).to(device)
+        inputs = tokenizer(prompts, return_tensors="pt", padding=True).to(first_device)
         input_len = inputs["input_ids"].shape[1]
         lp = logits_processor_fn(cur_bs) if logits_processor_fn else LogitsProcessorList()
         ctx = hook_context_fn(model, cur_bs, lp) if hook_context_fn else nullcontext()
@@ -369,6 +374,7 @@ def load_model_and_tokenizer(
     model = AutoModelForCausalLM.from_pretrained(
         model_id,
         dtype=dtype,
+        low_cpu_mem_usage=True,
         device_map="auto" if device.startswith("cuda") else None,
     )
     if not device.startswith("cuda"):

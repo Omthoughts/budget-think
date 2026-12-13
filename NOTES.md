@@ -138,13 +138,43 @@ Scaling from the `MATH-100` pilot to the full `MATH-500` benchmark ($n=500$, `ma
 
 ---
 
-## 7. Detailed Phase 4/5 Plans
+## 7. Phase 5 Cross-Scale Generalization (`DeepSeek-R1-Distill-Qwen-7B`, `MATH-100`, $n=100$, `max_new_tokens=2048`)
+
+To test whether the `dcm_0.10_0.35` schedule calibrated on 1.5B transfers across a `4.7×` parameter scale-up with **zero hyperparameter retuning**, we evaluated `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B` on `MATH-100` ($n=100$, `max_new_tokens=2048`, `device_map="auto"`):
+
+| Method | Accuracy (%) | Solved | Avg `<think>` Tokens | Avg Total Tokens | Finished `</think>` (%) | Hit `2,048` Cap (%) | Mean Entropy |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `raw_r1` (7B Baseline) | `47.0%` | `47 / 100` | `1,566.8` | `1,710.3` | `59.0%` | `54.0%` | `0.3703` |
+| **`dcm_0.10_0.35` (7B Ours)** | **`61.0%`** | **`61 / 100`** | **`94.1`** | **`1,031.5`** | **`100.0%`** | **`21.0%`** | **`0.2961`** |
+
+### Paired Exact McNemar Test (`7B MATH-100`, $n=100$)
+- `dcm_0.10_0.35` vs. `raw_r1`: `18` DCM wins vs. `4` Raw wins $\implies p = 0.00434$ (`+14.0 pp` accuracy, `-94.0%` / `16.6×` fewer `<think>` tokens, `-39.7%` total tokens, zero hyperparameter retuning).
+
+### Completion Subset Diagnostic (`raw_r1` Finished vs. Loop-Trapped)
+
+| Subset | Method | Accuracy (%) | Solved | Avg `<think>` Tokens | Avg Total Tokens | Finished `</think>` (%) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `raw_r1` Finished (`n=59`) | `raw_r1` | `79.7%` | `47 / 59` | `1,232.3` | `1,475.6` | `100.0%` |
+| `raw_r1` Finished (`n=59`) | **`dcm_0.10_0.35` (Ours)** | **`76.3%`** | **`45 / 59`** | **`96.1`** | **`845.3`** | **`100.0%`** |
+| `raw_r1` Truncated (`n=41`) | `raw_r1` | `0.0%` | `0 / 41` | `2,048.0` | `2,048.0` | `0.0%` |
+| `raw_r1` Truncated (`n=41`) | **`dcm_0.10_0.35` (Ours)** | **`39.0%`** | **`16 / 41`** | **`91.3`** | **`1,299.4`** | **`100.0%`** |
+
+- **Loop Rescue:** On the `41` loop-trapped problems (`raw_r1` `finished=0`), DCM rescued **`16` solved problems** (`39.0%` vs. `0.0%`, `16` wins vs. `0` losses).
+- **Minimal Naturally-Finishing Cost:** On the `59` naturally finishing problems (`raw_r1` `finished=1`), DCM stayed nearly tied (`76.3%` vs. `79.7%`, `2` wins vs. `4` losses) while cutting total tokens by **`42.7%`** (`1,475.6` $\to$ `845.3`).
+- **Difficulty-Level Consistency:** Across all 5/5 MATH difficulty levels in `assets/qwen7b_scaling_comparison.png`, 7B DCM beat 7B Raw R1 by `+8.0` to `+21.1 pp` (Level 1: `81.8%` [`+18.2`], Level 2: `72.0%` [`+8.0`], Level 3: `73.7%` [`+21.1`], Level 4: `54.5%` [`+13.6`], Level 5: `34.8%` [`+13.0`]).
+- **Infrastructure Notes for 7B Multi-GPU Execution:** [`src/dcm/evaluation.py`](src/dcm/evaluation.py) resolves `</think>` token IDs dynamically from the tokenizer, loads weights with `low_cpu_mem_usage=True` and `device_map="auto"`, and moves input tensors to `first_device = next(model.parameters()).device` to support multi-GPU sharding cleanly.
+
+---
+
+## 8. Detailed Phase 4/5 Plans
 
 1. **Longer Token Budgets & Slower Horizon Ablation:**
    - [x] **`MATH-100` at `max_new_tokens=2048` (Phase 4B):** Completed — quantified truncation vs. loop-induced drift (`53.0%` DCM vs. `49.0%` Static Entropy vs. `39.0%` Raw R1).
    - [x] **Full `MATH-500` at `max_new_tokens=2048` (Phase 4A):** Completed — `50.6%` DCM (`p = 1.89e-5` vs. Raw R1) with `71` rescued loop-trapped problems.
    - [ ] **Slower Horizon Ablation (`horizon = 1000`–`1500`):** Test slower linear relaxation of $\tau(t)$ to reduce the `30`-problem trade-off on naturally finishing chains while preserving loop rescues, alongside `4096`-token budget sweeps.
 2. **Full-Scale GSM8K Evaluation:** Expand to full **GSM8K** ($n = 1,319$) using `python scripts/run_eval.py --dataset gsm8k`.
-3. **7B / 8B Cross-Model Generalization:** Evaluate `DeepSeek-R1-Distill-Qwen-7B`, `DeepSeek-R1-Distill-Llama-8B`, and `Qwen3` reasoning models to test whether the $(\tau_{\text{start}}=0.10, \tau_{\text{end}}=0.35)$ schedule transfers across parameter scales and base architectures.
+3. **7B / 8B Cross-Model Generalization:**
+   - [x] **`DeepSeek-R1-Distill-Qwen-7B` (`MATH-100`, `max_new_tokens=2048`, Phase 5):** Completed with zero hyperparameter retuning (`61.0%` DCM vs. `47.0%` Raw R1, `p = 0.00434`, `-94.0%` `<think>` tokens).
+   - [ ] **8B / Qwen3 Transfer:** Evaluate `DeepSeek-R1-Distill-Llama-8B` and `Qwen3` reasoning models to test whether the $(\tau_{\text{start}}=0.10, \tau_{\text{end}}=0.35)$ schedule transfers across base architectures.
 4. **Non-Linear & Uncertainty-Adaptive Schedules:** Benchmark cosine decay, exponential relaxation, and entropy-slope-modulated $\tau(t)$ schedules.
 5. **Module 2 (`ASLI-Full`) — Attention-Head Lateral Inhibition:** Rather than scaling Layer-0 embeddings (erased by RMSNorm), identify specific attention heads associated with Default Mode Network (DMN)-like rumination vs. Task Positive Network (TPN)-like forward derivation and apply targeted head-level lateral inhibition inside attention outputs.
